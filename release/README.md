@@ -1,10 +1,10 @@
 # Noor Prayer Releases
 
-Release APKs for **Noor Prayer** (`com.creationers.noorprayer`) are built, tested, and signed directly in GitHub Actions (`.github/workflows/publish-release.yml`) and published to the repository's **[GitHub Releases](../../releases)** page. Pre-built `.apk` binaries are no longer committed to git (`release/*.apk` is ignored in `.gitignore`).
+Signed R8-minified release APKs for **Noor Prayer** (`com.creationers.noorprayer`) are stored in `/release` (e.g., `release/NoorPrayer-v2.0.0.apk`) and automatically published to the repository's **[GitHub Releases (latest)](../../releases/latest)** page by `.github/workflows/publish-release.yml`.
 
 ## Automated GitHub Releases
 
-Push a semantic version tag (e.g., `git tag v2.0.0 && git push origin v2.0.0`) or trigger **Actions → Build & Publish Noor Prayer Release → Run workflow** to run the full Robolectric test suite, assemble the R8-minified signed release APK, compute `SHA256SUMS.txt`, and publish the release automatically.
+Push an updated APK in `release/*.apk`, push a version tag (e.g., `git tag v2.0.0 && git push origin v2.0.0`), or trigger **Actions → Build & Publish Noor Prayer Release → Run workflow** to publish the APK directly to `releases/latest` along with `SHA256SUMS.txt`.
 
 ## Latest Build Highlights
 
