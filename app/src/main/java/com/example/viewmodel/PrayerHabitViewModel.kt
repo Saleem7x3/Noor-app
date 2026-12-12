@@ -17,13 +17,24 @@ import com.example.data.PrayerRepository
 import com.example.data.PrayerSettingEntity
 import com.example.data.SolarWarningItemUiModel
 import com.example.data.UserPreferencesEntity
+import android.content.Context
+import com.example.BuildConfig
+import com.example.domain.AppUpdateCheckResult
+import com.example.domain.AppUpdateChecker
+import com.example.domain.AppUpdateInfo
 import com.example.domain.AsrMadhab
 import com.example.domain.CalculationMethod
 import com.example.domain.CityLocation
+import com.example.domain.IslamicTerminologyResolver
+import com.example.domain.IslamicTerms
+import com.example.domain.LauncherIconManager
 import com.example.domain.LocationResolutionManager
 import com.example.domain.LocationResolutionResult
 import com.example.domain.PrayerCalculationConfig
+import com.example.domain.PrayerIconSlot
 import com.example.domain.PrayerTimeCalculator
+import com.example.domain.TerminologyMode
+import com.example.domain.UpdateCheckUiState
 import com.example.notification.AlarmTriggerType
 import com.example.notification.ExactPrayerAlarmScheduler
 import com.example.notification.PrayerNaggingForegroundService
@@ -31,7 +42,10 @@ import com.example.notification.PrayerNotificationHelper
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.DisplayScaleMode
 import com.example.ui.theme.HeroCardStyle
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -164,7 +178,18 @@ data class PrayerDashboardUiState(
     val analyticsStartDateIso: String? = null,
     val ignorePriorAnalyticsDays: Boolean = false,
     val isResolvingGps: Boolean = false,
-    val isDeviceLocationEnabled: Boolean = true
+    val isDeviceLocationEnabled: Boolean = true,
+    val dynamicLauncherIconEnabled: Boolean = true,
+    val activeIconPrayerSlot: PrayerIconSlot = PrayerIconSlot.DEFAULT,
+    val hasCompletedColdStartIntro: Boolean = false,
+    val heroCountdownBlinkItems: List<String> = emptyList(),
+    val terminologyMode: TerminologyMode = TerminologyMode.AUTO,
+    val terms: IslamicTerms = IslamicTerms.International,
+    val autoUpdateCheckEnabled: Boolean = true,
+    val updateRepoSlug: String = AppUpdateChecker.DEFAULT_REPO_SLUG,
+    val lastUpdateCheckEpochMs: Long = 0L,
+    val updateCheckState: UpdateCheckUiState = UpdateCheckUiState.Idle,
+    val pendingUpdateDialogInfo: AppUpdateInfo? = null
 )
 
 class PrayerHabitViewModel(
@@ -192,10 +217,17 @@ class PrayerHabitViewModel(
     private val _preferencesLoaded = MutableStateFlow(false)
     private val _forceShowOnboarding = MutableStateFlow(false)
     private val _isResolvingGps = MutableStateFlow(false)
+    private val _hasCompletedColdStartIntro = MutableStateFlow(false)
+    private val _updateCheckState = MutableStateFlow<UpdateCheckUiState>(UpdateCheckUiState.Idle)
+    private val _pendingUpdateDialogInfo = MutableStateFlow<AppUpdateInfo?>(null)
 
     private var searchJob: Job? = null
     private var gpsJob: Job? = null
     private var bannerJob: Job? = null
+    private var updateCheckJob: Job? = null
+
+    @Volatile
+    private var dismissedUpdateTagInSession: String? = null
 
     @Volatile
     private var pendingGpsAfterLocationSettings: Boolean = false
@@ -247,6 +279,8 @@ class PrayerHabitViewModel(
                     postActiveWindowNotificationIfNeeded = initialRuntime.hasCompletedOnboarding
                 )
             }
+            // Silent app-open release check (throttled to 12h cooldown; respects toggle & skipped tag)
+            checkForAppUpdates(force = false)
         }
         viewModelScope.launch {
             while (true) {
@@ -303,7 +337,10 @@ class PrayerHabitViewModel(
         val isSearching: Boolean,
         val preferencesLoaded: Boolean = false,
         val forceShowOnboarding: Boolean = false,
-        val isResolvingGps: Boolean = false
+        val isResolvingGps: Boolean = false,
+        val hasCompletedColdStartIntro: Boolean = false,
+        val updateCheckState: UpdateCheckUiState = UpdateCheckUiState.Idle,
+        val pendingUpdateDialogInfo: AppUpdateInfo? = null
     )
 
     private val baseControlFlow = combine(
@@ -356,6 +393,12 @@ class PrayerHabitViewModel(
         ctrl.copy(forceShowOnboarding = forceShow)
     }.combine(_isResolvingGps) { ctrl, resolvingGps ->
         ctrl.copy(isResolvingGps = resolvingGps)
+    }.combine(_hasCompletedColdStartIntro) { ctrl, introDone ->
+        ctrl.copy(hasCompletedColdStartIntro = introDone)
+    }.combine(_updateCheckState) { ctrl, updateState ->
+        ctrl.copy(updateCheckState = updateState)
+    }.combine(_pendingUpdateDialogInfo) { ctrl, updateDialog ->
+        ctrl.copy(pendingUpdateDialogInfo = updateDialog)
     }
 
     val uiState: StateFlow<PrayerDashboardUiState> = combine(
@@ -475,11 +518,14 @@ class PrayerHabitViewModel(
         val arabicDayName = arabicDays[arabicDayOfWeek] ?: "الجمعة"
         val dynamicDayBadgeText = "$englishDayName • $arabicDayName"
 
+        val terminologyMode = TerminologyMode.fromStoredName(ctrl.alarmRuntime.terminologyMode)
+        val terms = IslamicTerminologyResolver.resolve(terminologyMode, ctrl.city)
+
         // Dynamic Time-Based Hero Solar Badge:
-        // Morning -> Shuruq, Midday -> Dhuhr, Evening -> Ghurub
+        // Morning -> Shuruq, Midday -> Dhuhr/Zuhr, Evening -> Ghurub
         val dynamicHeroSolarBadge: String = when {
             effectiveNowMinutes < dhuhrMin - 30 -> "Shuruq ${PrayerTimeCalculator.formatMinutesTo12Hour(sunriseMin)}"
-            effectiveNowMinutes < asrMin -> "Dhuhr ${PrayerTimeCalculator.formatMinutesTo12Hour(dhuhrMin)}"
+            effectiveNowMinutes < asrMin -> "${terms.dhuhr} ${PrayerTimeCalculator.formatMinutesTo12Hour(dhuhrMin)}"
             effectiveNowMinutes < ishaMin + 30 -> "Ghurub ${PrayerTimeCalculator.formatMinutesTo12Hour(maghribMin)}"
             else -> "Shuruq ${PrayerTimeCalculator.formatMinutesTo12Hour(sunriseMin)}"
         }
@@ -506,7 +552,7 @@ class PrayerHabitViewModel(
             .filter { it.dateIso == effectiveDateIso }
             .associateBy { it.prayerId }
 
-        val middayEnglish = if (isFridaySheet) "Jumu'ah" else "Dhuhr"
+        val middayEnglish = if (isFridaySheet) terms.jumuah else terms.dhuhr
         val middayArabic = if (isFridaySheet) "الجمعة" else "الظهر"
 
         val rawPrayers = listOf(
@@ -798,11 +844,15 @@ class PrayerHabitViewModel(
         val adhanCheckpointFrac: Float
         val jamaahCheckpointFrac: Float
         val lockScreenBlinkPhrases: List<String>
+        val heroCountdownBlinkPhrases: List<String>
 
-        val jamaahLabelPrefix = if (featured.settingsKey == "JUMUAH") "Jumu'ah" else "Jama'ah"
+        val isFeaturedJumuah = featured.settingsKey == "JUMUAH"
+        val jamaahLabelPrefix = terms.congregationLabel(isFeaturedJumuah)
+        val jamaahUpperLabel = terms.congregationUpper(isFeaturedJumuah)
         val featuredDisplayEndFormatted = PrayerTimeCalculator.formatMinutesTo12Hour(featured.displayEndMinutes)
 
         if (isActiveWindowUnprayed) {
+            heroCountdownBlinkPhrases = emptyList()
             val windowStartMin = featured.pstMinutes
             val windowEndMin = strictEndMinutesMap[featured.id] ?: islamicMidnightMin
             windowEndFormatted = PrayerTimeCalculator.formatMinutesTo12Hour(windowEndMin)
@@ -835,16 +885,13 @@ class PrayerHabitViewModel(
             val halfwayPostJamaahSec = jamaahSec + (postJamaahTotalSec / 2)
 
             if (effectiveNowSeconds >= postJamaah10mSec) {
-                // Phase 4: 10+ minutes have passed after Jama'ah time (and still unticked)
-                // Halfway logic: before halfway between Jama'ah and Prayer End -> "<Xm Ys> passed"
-                // At or after halfway -> Screen 2: "<Xm Ys> until <Prayer> ends", Screen 1: "<Xm Ys> remaining until <Prayer> end"
                 isJamaahPassed = true
                 val elapsedJamaahSec = (effectiveNowSeconds - jamaahSec).coerceAtLeast(0)
                 elapsedSinceJamaahMin = (elapsedJamaahSec / 60).coerceAtLeast(10)
                 elapsedJamaahFormatted = formatHoursMinutesSeconds(elapsedJamaahSec)
                 minutesToJamaah = 0
                 isSnoozeAllowedNow = true
-                lockScreenStageTime = "Starts $featuredPstFormatted • Adhan $featuredAdhanFormatted • Ends $featuredDisplayEndFormatted"
+                lockScreenStageTime = "Starts $featuredPstFormatted • ${terms.adhan} $featuredAdhanFormatted • Ends $featuredDisplayEndFormatted"
 
                 val isPastHalfway = effectiveNowSeconds >= halfwayPostJamaahSec
                 val screen2PostJamaahText = if (isPastHalfway) {
@@ -862,7 +909,7 @@ class PrayerHabitViewModel(
                 heroHeaderLabel = "CURRENT PRAYER"
                 jamaahBadgeText = screen2PostJamaahText
                 heroJamaahPill = "$jamaahLabelPrefix $featuredJamaahFormatted"
-                heroLeftLabel = "JAMA'AH TIME"
+                heroLeftLabel = "$jamaahUpperLabel TIME"
                 heroLeftValue = featuredJamaahFormatted
                 heroCountdownSubtitleText = screen2PostJamaahText
                 primaryRightTimer = screen2PostJamaahText
@@ -873,18 +920,17 @@ class PrayerHabitViewModel(
                 }
                 lockScreenBlinkPhrases = listOf(
                     screen1PostJamaahPrimary,
-                    "Adhan was $featuredAdhanFormatted",
+                    "${terms.adhan} was $featuredAdhanFormatted",
                     "$jamaahLabelPrefix was $featuredJamaahFormatted"
                 )
             } else if (effectiveNowSeconds >= jamaahSec) {
-                // Between Jama'ah time and +10m post-Jama'ah
                 isJamaahPassed = true
                 val elapsedJamaahSec = (effectiveNowSeconds - jamaahSec).coerceAtLeast(0)
                 elapsedSinceJamaahMin = (elapsedJamaahSec / 60).coerceAtLeast(1)
                 elapsedJamaahFormatted = formatHoursMinutesSeconds(elapsedJamaahSec)
                 minutesToJamaah = 0
                 isSnoozeAllowedNow = true
-                lockScreenStageTime = "Starts $featuredPstFormatted • Adhan $featuredAdhanFormatted • Ends $featuredDisplayEndFormatted"
+                lockScreenStageTime = "Starts $featuredPstFormatted • ${terms.adhan} $featuredAdhanFormatted • Ends $featuredDisplayEndFormatted"
 
                 val isPastHalfway = effectiveNowSeconds >= halfwayPostJamaahSec
                 val screen2PostJamaahText = if (isPastHalfway) {
@@ -901,19 +947,17 @@ class PrayerHabitViewModel(
                 heroHeaderLabel = "CURRENT PRAYER"
                 jamaahBadgeText = screen2PostJamaahText
                 heroJamaahPill = "$jamaahLabelPrefix $featuredJamaahFormatted"
-                heroLeftLabel = "JAMA'AH TIME"
+                heroLeftLabel = "$jamaahUpperLabel TIME"
                 heroLeftValue = featuredJamaahFormatted
                 heroCountdownSubtitleText = screen2PostJamaahText
                 primaryRightTimer = screen2PostJamaahText
                 progressLeftLabel = screen1PostJamaahPrimary
                 lockScreenBlinkPhrases = listOf(
                     screen1PostJamaahPrimary,
-                    "Adhan was $featuredAdhanFormatted",
+                    "${terms.adhan} was $featuredAdhanFormatted",
                     "$jamaahLabelPrefix was $featuredJamaahFormatted"
                 )
             } else if (effectiveNowSeconds < adhanSec) {
-                // Phase 2: Prayer Start Time (PST) has started, waiting for Adhan
-                // -> Says "Adhan in Xm Ys"
                 isJamaahPassed = false
                 elapsedSinceJamaahMin = 0
                 elapsedJamaahFormatted = "0m 00s"
@@ -924,23 +968,22 @@ class PrayerHabitViewModel(
                 val untilAdhanTimer = formatHoursMinutesSeconds(untilAdhanSec)
                 val untilJamaahTimer = formatHoursMinutesSeconds(untilJamaahSec)
                 val elapsedPstTimer = formatHoursMinutesSeconds(elapsedSincePstSec)
-                lockScreenStageTime = "Starts $featuredPstFormatted • Adhan $featuredAdhanFormatted • Ends $featuredDisplayEndFormatted"
+                lockScreenStageTime = "Starts $featuredPstFormatted • ${terms.adhan} $featuredAdhanFormatted • Ends $featuredDisplayEndFormatted"
 
                 heroHeaderLabel = "CURRENT PRAYER"
-                jamaahBadgeText = "Adhan in $untilAdhanTimer"
+                jamaahBadgeText = "${terms.adhan} in $untilAdhanTimer"
                 heroJamaahPill = "$jamaahLabelPrefix $featuredJamaahFormatted"
-                heroLeftLabel = "ADHAN TIME"
+                heroLeftLabel = "${terms.adhanUpper} TIME"
                 heroLeftValue = featuredAdhanFormatted
-                heroCountdownSubtitleText = "Adhan in $untilAdhanTimer"
-                primaryRightTimer = "Adhan in $untilAdhanTimer"
-                progressLeftLabel = "$untilAdhanTimer remaining before Adhan"
+                heroCountdownSubtitleText = "${terms.adhan} in $untilAdhanTimer"
+                primaryRightTimer = "${terms.adhan} in $untilAdhanTimer"
+                progressLeftLabel = "$untilAdhanTimer remaining before ${terms.adhan}"
                 lockScreenBlinkPhrases = listOf(
                     "${featured.nameEnglish} started ($elapsedPstTimer passed)",
-                    "Adhan in $untilAdhanTimer",
+                    "${terms.adhan} in $untilAdhanTimer",
                     "$jamaahLabelPrefix in $untilJamaahTimer"
                 )
             } else {
-                // Phase 3: Between Adhan and Jama'ah -> do not blink between stages, stay focused on Jama'ah countdown
                 isJamaahPassed = false
                 elapsedSinceJamaahMin = 0
                 elapsedJamaahFormatted = "0m 00s"
@@ -950,28 +993,27 @@ class PrayerHabitViewModel(
                 val untilJamaahTimer = formatHoursMinutesSeconds(untilJamaahSec)
                 val postAdhanSwitchSec = adhanSec + (3 * 60)
                 val showJamaahOnLeft = effectiveNowSeconds >= postAdhanSwitchSec
-                lockScreenStageTime = "Starts $featuredPstFormatted • Adhan $featuredAdhanFormatted • Ends $featuredDisplayEndFormatted"
+                lockScreenStageTime = "Starts $featuredPstFormatted • ${terms.adhan} $featuredAdhanFormatted • Ends $featuredDisplayEndFormatted"
 
                 heroHeaderLabel = "CURRENT PRAYER"
-                jamaahBadgeText = "${minutesToJamaah}m until Jama'ah"
+                jamaahBadgeText = "${minutesToJamaah}m until $jamaahLabelPrefix"
                 heroJamaahPill = "$jamaahLabelPrefix $featuredJamaahFormatted"
-                heroLeftLabel = if (showJamaahOnLeft) "JAMA'AH TIME" else "ADHAN TIME"
+                heroLeftLabel = if (showJamaahOnLeft) "$jamaahUpperLabel TIME" else "${terms.adhanUpper} TIME"
                 heroLeftValue = if (showJamaahOnLeft) featuredJamaahFormatted else featuredAdhanFormatted
-                heroCountdownSubtitleText = "Jama'ah in $untilJamaahTimer"
-                primaryRightTimer = "Jama'ah in $untilJamaahTimer"
-                progressLeftLabel = "$untilJamaahTimer remaining before Jama'ah"
+                heroCountdownSubtitleText = "$jamaahLabelPrefix in $untilJamaahTimer"
+                primaryRightTimer = "$jamaahLabelPrefix in $untilJamaahTimer"
+                progressLeftLabel = "$untilJamaahTimer remaining before $jamaahLabelPrefix"
                 lockScreenBlinkPhrases = listOf(
                     "$jamaahLabelPrefix in $untilJamaahTimer"
                 )
             }
         } else {
-            // Phase 1: Previous prayer is done (or between windows) -> waiting for upcoming prayer's start time (PST)
-            // -> Loading bar stays at 0% loaded and unmoved until PST starts; header says "UPCOMING PRAYER"
+            // Phase 1: Previous prayer is marked (or between windows) -> waiting for upcoming prayer's start time (PST)
             isJamaahPassed = false
             elapsedSinceJamaahMin = 0
             elapsedJamaahFormatted = "0m 00s"
             isSnoozeAllowedNow = false
-            lockScreenStageTime = "Starts $featuredPstFormatted • Adhan $featuredAdhanFormatted • Ends $featuredDisplayEndFormatted"
+            lockScreenStageTime = "Starts $featuredPstFormatted • ${terms.adhan} $featuredAdhanFormatted • Ends $featuredDisplayEndFormatted"
 
             val nextPstMin = if (featured.id == "FAJR" && effectiveNowMinutes >= ishaMin) {
                 featured.pstMinutes + 1440
@@ -1037,6 +1079,7 @@ class PrayerHabitViewModel(
                 heroCountdownSubtitleText = "Fajr in $untilFajrTimer"
                 primaryRightTimer = "Fajr in $untilFajrTimer"
                 progressLeftLabel = "Islamic Midnight was $prevNightMidnightStr • Fajr in $untilFajrTimer"
+                heroCountdownBlinkPhrases = emptyList()
                 lockScreenBlinkPhrases = listOf(
                     "Isha unprayed • Fajr in $untilFajrTimer",
                     "Islamic Midnight was $prevNightMidnightStr",
@@ -1051,9 +1094,16 @@ class PrayerHabitViewModel(
                 heroCountdownSubtitleText = "Next prayer in $untilNextPstWithSec"
                 primaryRightTimer = "Next prayer in $untilNextPstWithSec"
                 progressLeftLabel = "$untilNextPstWithSec remaining until ${featured.nameEnglish}"
+                heroCountdownBlinkPhrases = buildUpcomingHeroBlinkItems(
+                    untilPrayerText = untilNextPstWithSec,
+                    untilAdhanText = untilAdhanWithSec,
+                    untilJamaahText = untilJamaahWithSec,
+                    terms = terms,
+                    isJumuah = isFeaturedJumuah
+                )
                 lockScreenBlinkPhrases = listOf(
                     "Prayer in $untilNextPstWithSec",
-                    "Adhan in $untilAdhanWithSec",
+                    "${terms.adhan} in $untilAdhanWithSec",
                     "$jamaahLabelPrefix in $untilJamaahWithSec"
                 )
             }
@@ -1099,7 +1149,7 @@ class PrayerHabitViewModel(
         val athkaarModels = listOf(
             AthkaarHabitUiModel(
                 id = "MORNING",
-                title = "Morning Athkaar",
+                title = "Morning ${terms.athkaar}",
                 arabicSubtitle = "أذكار الصباح",
                 description = "Post-Fajr protection & gratitude remembrances",
                 currentCount = morningLog?.currentCount ?: 0,
@@ -1109,7 +1159,7 @@ class PrayerHabitViewModel(
             ),
             AthkaarHabitUiModel(
                 id = "EVENING",
-                title = "Evening Athkaar",
+                title = "Evening ${terms.athkaar}",
                 arabicSubtitle = "أذكار المساء",
                 description = "Post-Asr serenity & mindfulness tasbih",
                 currentCount = eveningLog?.currentCount ?: 0,
@@ -1119,7 +1169,7 @@ class PrayerHabitViewModel(
             ),
             AthkaarHabitUiModel(
                 id = "BEDTIME",
-                title = "Bedtime Athkaar",
+                title = "Bedtime ${terms.athkaar}",
                 arabicSubtitle = "أذكار النوم",
                 description = "Surah Al-Mulk, Ayat al-Kursi & sleep readiness tracker",
                 currentCount = bedtimeLog?.currentCount ?: 0,
@@ -1140,7 +1190,7 @@ class PrayerHabitViewModel(
 
         val standardPrayerMeta = listOf(
             Triple("FAJR", "Fajr", "الفجر"),
-            Triple("DHUHR", "Dhuhr", "الظهر"),
+            Triple("DHUHR", terms.dhuhr, "الظهر"),
             Triple("ASR", "Asr", "العصر"),
             Triple("MAGHRIB", "Maghrib", "المغرب"),
             Triple("ISHA", "Isha", "العشاء")
@@ -1178,7 +1228,7 @@ class PrayerHabitViewModel(
             } else {
                 standardPrayerMeta.map { (pId, eng, arab) ->
                     val rec = dayRecMap[pId]
-                    val resolvedEng = if (pId == "DHUHR" && isDayFriday) "Jumu'ah" else eng
+                    val resolvedEng = if (pId == "DHUHR" && isDayFriday) terms.jumuah else eng
                     val resolvedArab = if (pId == "DHUHR" && isDayFriday) "الجمعة" else arab
                     val isPrayed = rec?.isPrayed ?: false
                     val status = when (rec?.completionStatus) {
@@ -1383,7 +1433,18 @@ class PrayerHabitViewModel(
             analyticsStartDateIso = analyticsStartDateIso,
             ignorePriorAnalyticsDays = ignorePriorDays,
             isResolvingGps = ctrl.isResolvingGps,
-            isDeviceLocationEnabled = locationManager.isDeviceLocationEnabled()
+            isDeviceLocationEnabled = locationManager.isDeviceLocationEnabled(),
+            dynamicLauncherIconEnabled = ctrl.alarmRuntime.dynamicLauncherIconEnabled,
+            activeIconPrayerSlot = LauncherIconManager.resolvePrayerIconSlot(nowTotalMinutes, calcTimes),
+            hasCompletedColdStartIntro = ctrl.hasCompletedColdStartIntro,
+            heroCountdownBlinkItems = heroCountdownBlinkPhrases,
+            terminologyMode = terminologyMode,
+            terms = terms,
+            autoUpdateCheckEnabled = ctrl.alarmRuntime.autoUpdateCheckEnabled,
+            updateRepoSlug = ctrl.alarmRuntime.updateRepoSlug,
+            lastUpdateCheckEpochMs = ctrl.alarmRuntime.lastUpdateCheckEpochMs,
+            updateCheckState = ctrl.updateCheckState,
+            pendingUpdateDialogInfo = ctrl.pendingUpdateDialogInfo
         )
     }
 
@@ -1770,6 +1831,37 @@ class PrayerHabitViewModel(
         viewModelScope.launch {
             alarmDataStore.setThemeMode(mode.name)
             showTransientBanner("Appearance: ${mode.displayName}")
+        }
+    }
+
+    fun updateDynamicLauncherIconEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            alarmDataStore.setDynamicLauncherIconEnabled(enabled)
+            alarmScheduler.scheduleNextLauncherIconBoundarySync(_selectedCity.value)
+            val msg = if (enabled) {
+                "Dynamic Prayer Icon enabled · Updates on prayer times & app exit"
+            } else {
+                "Dynamic Prayer Icon off · Neutral icon applies when leaving app"
+            }
+            showTransientBanner(msg)
+        }
+    }
+
+    fun markColdStartIntroCompleted() {
+        _hasCompletedColdStartIntro.value = true
+    }
+
+    /**
+     * Safely syncs the Five-Pillar launcher icon when the app moves to background (`ON_STOP`)
+     * so Android launchers never interrupt an active session in Settings.
+     */
+    fun syncLauncherIconOnAppBackground(context: Context) {
+        val appCtx = context.applicationContext
+        val citySnapshot = _selectedCity.value
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            runCatching {
+                LauncherIconManager.syncIcon(appCtx, cityOverride = citySnapshot)
+            }
         }
     }
 
@@ -2167,6 +2259,112 @@ class PrayerHabitViewModel(
         }
     }
 
+    fun updateTerminologyMode(mode: TerminologyMode) {
+        viewModelScope.launch {
+            alarmDataStore.setTerminologyMode(mode.name)
+            val resolved = IslamicTerminologyResolver.resolve(mode, _selectedCity.value)
+            PrayerNotificationHelper.setSouthAsianTermsActive(alarmScheduler.appContext, resolved.isSouthAsian)
+            armDailyExactAlarmsForCity(_selectedCity.value, postActiveWindowNotificationIfNeeded = false)
+            showTransientBanner("Terminology: ${mode.displayName} (${resolved.adhan} · ${resolved.jamaah})")
+        }
+    }
+
+    fun updateAutoUpdateCheckEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            alarmDataStore.setAutoUpdateCheckEnabled(enabled)
+            alarmScheduler.scheduleWeeklyUpdateCheck()
+            showTransientBanner(
+                if (enabled) "Weekly update checks enabled (every 7 days)"
+                else "Automatic update checks paused"
+            )
+        }
+    }
+
+    fun updateReleaseRepoSlug(rawInput: String) {
+        val normalized = AppUpdateChecker.normalizeRepoSlug(rawInput)
+        if (normalized == null) {
+            showTransientBanner("Enter a valid GitHub repo (e.g. noor-app/noor-prayer)")
+            return
+        }
+        viewModelScope.launch {
+            alarmDataStore.setUpdateRepoSlug(normalized)
+            alarmDataStore.setSkippedReleaseTag("")
+            alarmDataStore.recordLastNotifiedReleaseTag("")
+            dismissedUpdateTagInSession = null
+            _updateCheckState.value = UpdateCheckUiState.Idle
+            showTransientBanner("Update source saved: github.com/$normalized")
+        }
+    }
+
+    fun checkForAppUpdates(force: Boolean = false) {
+        if (updateCheckJob?.isActive == true) return
+        updateCheckJob = viewModelScope.launch {
+            val runtime = alarmDataStore.runtimeStateFlow.first()
+            if (!force) {
+                if (!runtime.autoUpdateCheckEnabled) return@launch
+                val elapsedSinceLast = System.currentTimeMillis() - runtime.lastUpdateCheckEpochMs
+                if (runtime.lastUpdateCheckEpochMs > 0L && elapsedSinceLast < AppUpdateChecker.APP_OPEN_CHECK_COOLDOWN_MS) {
+                    return@launch
+                }
+            }
+
+            _updateCheckState.value = UpdateCheckUiState.Checking
+            val result = AppUpdateChecker.fetchLatestRelease(
+                repoSlug = runtime.updateRepoSlug,
+                currentVersionName = BuildConfig.VERSION_NAME,
+                currentVersionCode = BuildConfig.VERSION_CODE
+            )
+            alarmDataStore.recordLastUpdateCheckEpochMs(System.currentTimeMillis())
+
+            when (result) {
+                is AppUpdateCheckResult.UpdateAvailable -> {
+                    val info = result.info
+                    _updateCheckState.value = UpdateCheckUiState.UpdateAvailable(info)
+                    val shouldOpenDialog = force || (
+                        info.latestVersionTag != runtime.skippedReleaseTag &&
+                            info.latestVersionTag != dismissedUpdateTagInSession
+                        )
+                    if (shouldOpenDialog) {
+                        _pendingUpdateDialogInfo.value = info
+                    }
+                }
+                is AppUpdateCheckResult.UpToDate -> {
+                    _updateCheckState.value = UpdateCheckUiState.UpToDate(result.latestTag)
+                    if (force) {
+                        showTransientBanner("You're on the latest Noor Prayer (${result.latestTag})")
+                    }
+                }
+                is AppUpdateCheckResult.NotFound -> {
+                    val msg = "No GitHub releases published yet at ${result.repoSlug}"
+                    _updateCheckState.value = UpdateCheckUiState.Error(msg)
+                    if (force) {
+                        showTransientBanner(msg)
+                    }
+                }
+                is AppUpdateCheckResult.Error -> {
+                    _updateCheckState.value = UpdateCheckUiState.Error(result.message)
+                    if (force) {
+                        showTransientBanner(result.message)
+                    }
+                }
+            }
+        }
+    }
+
+    fun dismissUpdateDialogForSession() {
+        dismissedUpdateTagInSession = _pendingUpdateDialogInfo.value?.latestVersionTag
+        _pendingUpdateDialogInfo.value = null
+    }
+
+    fun skipUpdateVersion(tag: String) {
+        viewModelScope.launch {
+            alarmDataStore.setSkippedReleaseTag(tag)
+            dismissedUpdateTagInSession = tag
+            _pendingUpdateDialogInfo.value = null
+            showTransientBanner("Skipped update $tag")
+        }
+    }
+
     fun showTransientBanner(message: String) {
         bannerJob?.cancel()
         bannerJob = viewModelScope.launch {
@@ -2179,6 +2377,21 @@ class PrayerHabitViewModel(
     }
 
     companion object {
+        fun buildUpcomingHeroBlinkItems(
+            untilPrayerText: String,
+            untilAdhanText: String,
+            untilJamaahText: String,
+            terms: IslamicTerms,
+            isJumuah: Boolean = false
+        ): List<String> {
+            val congregation = terms.congregationLabel(isJumuah)
+            return listOf(
+                "Next prayer in $untilPrayerText",
+                "Next ${terms.adhan} in $untilAdhanText",
+                "Next $congregation in $untilJamaahText"
+            )
+        }
+
         fun provideFactory(
             repository: PrayerRepository,
             alarmDataStore: PrayerAlarmDataStore,

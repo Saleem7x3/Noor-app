@@ -10,6 +10,8 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -46,7 +48,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -87,6 +91,7 @@ import com.example.ui.theme.arabicCalligraphyStyle
 import com.example.ui.theme.asMonoPrecision
 import com.example.ui.theme.withTabularDigits
 import com.example.viewmodel.PrayerDashboardUiState
+import kotlinx.coroutines.delay
 
 @Composable
 fun PrayerHomeScreenContent(
@@ -453,7 +458,7 @@ fun PrayerHomeScreenContent(
             ) {
                 SwissSectionLabel(
                     title = if (isTightDisplay) "Daily Prayers" else stringResource(R.string.daily_prayers_title),
-                    trailingText = "ADHAN · JAMA'AH"
+                    trailingText = "${uiState.terms.adhanUpper} · ${uiState.terms.jamaahUpper}"
                 )
 
                 SwissInsetGroup {
@@ -629,7 +634,8 @@ fun PrayerHomeScreenContent(
                 onTogglePrayerCompletedWithMode(targetCompletionPrayer, inJamaah)
                 pendingCompletionPrayer = null
             },
-            onDismiss = { pendingCompletionPrayer = null }
+            onDismiss = { pendingCompletionPrayer = null },
+            terms = uiState.terms
         )
     }
 
@@ -767,19 +773,99 @@ private fun PrayerHeroInnerContent(
                 )
             }
 
-            AutoSizeSingleLineText(
-                text = uiState.heroCountdownSubtitleText,
-                style = MaterialTheme.typography.titleLarge.withTabularDigits(),
-                maxFontSize = if (isTightDisplay) 17.sp else 20.sp,
-                minFontSize = 12.5.sp,
-                color = when {
-                    uiState.isUrgentEndOfWindow || uiState.isIshaMissedAfterMidnight -> colors.accentCoral
-                    uiState.isJamaahTimePassed -> colors.accentGold
-                    else -> colors.inkSecondary
-                },
-                fontWeight = FontWeight.Normal,
-                modifier = Modifier.testTag("hero_countdown_status_text")
-            )
+            val heroBlinkItems = uiState.heroCountdownBlinkItems
+            val shouldCycleHeroCountdown = heroBlinkItems.size > 1
+            var heroBlinkIndex by remember { mutableIntStateOf(0) }
+            val haptics = LocalHapticFeedback.current
+
+            LaunchedEffect(featuredPrayer?.id, shouldCycleHeroCountdown) {
+                if (!shouldCycleHeroCountdown) {
+                    heroBlinkIndex = 0
+                    return@LaunchedEffect
+                }
+                while (true) {
+                    delay(2800L)
+                    heroBlinkIndex = (heroBlinkIndex + 1) % heroBlinkItems.size.coerceAtLeast(1)
+                }
+            }
+
+            val subtitleColor = when {
+                uiState.isUrgentEndOfWindow || uiState.isIshaMissedAfterMidnight -> colors.accentCoral
+                uiState.isJamaahTimePassed -> colors.accentGold
+                else -> colors.inkSecondary
+            }
+
+            if (shouldCycleHeroCountdown) {
+                val safeStage = heroBlinkIndex % heroBlinkItems.size
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            heroBlinkIndex = (heroBlinkIndex + 1) % heroBlinkItems.size
+                        }
+                        .padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        AnimatedContent(
+                            targetState = safeStage,
+                            transitionSpec = {
+                                (slideInVertically(animationSpec = tween(220)) { h -> h / 2 } +
+                                    fadeIn(animationSpec = tween(220)))
+                                    .togetherWith(
+                                        slideOutVertically(animationSpec = tween(160)) { h -> -h / 2 } +
+                                            fadeOut(animationSpec = tween(160))
+                                    )
+                            },
+                            label = "hero_upcoming_blink_slide"
+                        ) { stageIdx ->
+                            val phrase = heroBlinkItems[stageIdx % heroBlinkItems.size]
+                            AutoSizeSingleLineText(
+                                text = phrase,
+                                style = MaterialTheme.typography.titleLarge.withTabularDigits(),
+                                maxFontSize = if (isTightDisplay) 17.sp else 20.sp,
+                                minFontSize = 12.5.sp,
+                                color = if (stageIdx == 2) colors.accentGold else subtitleColor,
+                                fontWeight = FontWeight.Normal,
+                                modifier = Modifier.testTag("hero_countdown_status_text")
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.testTag("hero_countdown_blink_dots")
+                    ) {
+                        repeat(heroBlinkItems.size) { dotIdx ->
+                            Box(
+                                modifier = Modifier
+                                    .size(if (dotIdx == safeStage) 6.dp else 4.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (dotIdx == safeStage) colors.accentGold
+                                        else colors.hairlineStrong
+                                    )
+                            )
+                        }
+                    }
+                }
+            } else {
+                AutoSizeSingleLineText(
+                    text = uiState.heroCountdownSubtitleText,
+                    style = MaterialTheme.typography.titleLarge.withTabularDigits(),
+                    maxFontSize = if (isTightDisplay) 17.sp else 20.sp,
+                    minFontSize = 12.5.sp,
+                    color = subtitleColor,
+                    fontWeight = FontWeight.Normal,
+                    modifier = Modifier.testTag("hero_countdown_status_text")
+                )
+            }
         }
 
         // Ultra-thin 2dp edge-to-edge window hairline progress bar
@@ -853,7 +939,7 @@ private fun PrayerHeroInnerContent(
                     horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     AutoSizeSingleLineText(
-                        text = if (featuredPrayer?.settingsKey == "JUMUAH") "JUMU'AH" else "JAMA'AH",
+                        text = uiState.terms.congregationUpper(featuredPrayer?.settingsKey == "JUMUAH"),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = IbmPlexMonoFontFamily,
                             letterSpacing = 0.7.sp
@@ -864,7 +950,7 @@ private fun PrayerHeroInnerContent(
                     )
                     Icon(
                         imageVector = Icons.Rounded.Edit,
-                        contentDescription = "Edit Jama'ah time",
+                        contentDescription = "Edit ${uiState.terms.jamaah} time",
                         tint = colors.accentGold,
                         modifier = Modifier.size(10.dp)
                     )

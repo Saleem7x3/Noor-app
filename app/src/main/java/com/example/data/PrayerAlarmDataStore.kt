@@ -10,10 +10,12 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.domain.AppUpdateChecker
 import com.example.domain.AsrMadhab
 import com.example.domain.CalculationMethod
 import com.example.domain.CityLocation
 import com.example.domain.PrayerCalculationConfig
+import com.example.domain.TerminologyMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -55,7 +57,14 @@ data class AlarmLoopRuntimeState(
     val manualIshaAngle: Double = 17.0,
     val manualIshaMinutesAfterMaghrib: Int = 90,
     val analyticsStartDateIso: String? = null,
-    val ignorePriorAnalyticsDays: Boolean = false
+    val ignorePriorAnalyticsDays: Boolean = false,
+    val dynamicLauncherIconEnabled: Boolean = true,
+    val terminologyMode: String = TerminologyMode.AUTO.name,
+    val autoUpdateCheckEnabled: Boolean = true,
+    val updateRepoSlug: String = AppUpdateChecker.DEFAULT_REPO_SLUG,
+    val lastUpdateCheckEpochMs: Long = 0L,
+    val lastNotifiedReleaseTag: String = "",
+    val skippedReleaseTag: String = ""
 ) {
     fun toCalculationConfig(): PrayerCalculationConfig = PrayerCalculationConfig(
         method = CalculationMethod.fromKey(calculationMethod),
@@ -103,6 +112,13 @@ class PrayerAlarmDataStore(private val context: Context) {
         val MANUAL_ISHA_MINUTES_AFTER_MAGHRIB = intPreferencesKey("manual_isha_minutes_after_maghrib")
         val ANALYTICS_START_DATE_ISO = stringPreferencesKey("analytics_start_date_iso")
         val IGNORE_PRIOR_ANALYTICS_DAYS = booleanPreferencesKey("ignore_prior_analytics_days")
+        val DYNAMIC_LAUNCHER_ICON_ENABLED = booleanPreferencesKey("dynamic_launcher_icon_enabled")
+        val TERMINOLOGY_MODE = stringPreferencesKey("terminology_mode")
+        val AUTO_UPDATE_CHECK_ENABLED = booleanPreferencesKey("auto_update_check_enabled")
+        val UPDATE_REPO_SLUG = stringPreferencesKey("update_repo_slug")
+        val LAST_UPDATE_CHECK_EPOCH_MS = longPreferencesKey("last_update_check_epoch_ms")
+        val LAST_NOTIFIED_RELEASE_TAG = stringPreferencesKey("last_notified_release_tag")
+        val SKIPPED_RELEASE_TAG = stringPreferencesKey("skipped_release_tag")
     }
 
     val runtimeStateFlow: Flow<AlarmLoopRuntimeState> = context.prayerAlarmDataStore.data.map { prefs ->
@@ -142,7 +158,16 @@ class PrayerAlarmDataStore(private val context: Context) {
             manualIshaAngle = (prefs[Keys.MANUAL_ISHA_ANGLE] ?: 17.0).coerceIn(10.0, 24.0),
             manualIshaMinutesAfterMaghrib = (prefs[Keys.MANUAL_ISHA_MINUTES_AFTER_MAGHRIB] ?: 90).coerceIn(45, 150),
             analyticsStartDateIso = prefs[Keys.ANALYTICS_START_DATE_ISO]?.takeIf { it.isNotBlank() },
-            ignorePriorAnalyticsDays = prefs[Keys.IGNORE_PRIOR_ANALYTICS_DAYS] ?: false
+            ignorePriorAnalyticsDays = prefs[Keys.IGNORE_PRIOR_ANALYTICS_DAYS] ?: false,
+            dynamicLauncherIconEnabled = prefs[Keys.DYNAMIC_LAUNCHER_ICON_ENABLED] ?: true,
+            terminologyMode = prefs[Keys.TERMINOLOGY_MODE]?.takeIf { it.isNotBlank() }
+                ?: TerminologyMode.AUTO.name,
+            autoUpdateCheckEnabled = prefs[Keys.AUTO_UPDATE_CHECK_ENABLED] ?: true,
+            updateRepoSlug = prefs[Keys.UPDATE_REPO_SLUG]?.takeIf { it.isNotBlank() }
+                ?: AppUpdateChecker.DEFAULT_REPO_SLUG,
+            lastUpdateCheckEpochMs = prefs[Keys.LAST_UPDATE_CHECK_EPOCH_MS] ?: 0L,
+            lastNotifiedReleaseTag = prefs[Keys.LAST_NOTIFIED_RELEASE_TAG] ?: "",
+            skippedReleaseTag = prefs[Keys.SKIPPED_RELEASE_TAG] ?: ""
         )
     }
 
@@ -265,6 +290,48 @@ class PrayerAlarmDataStore(private val context: Context) {
     suspend fun setDisplayScaleMode(modeName: String) {
         context.prayerAlarmDataStore.edit { prefs ->
             prefs[Keys.DISPLAY_SCALE_MODE] = modeName
+        }
+    }
+
+    suspend fun setDynamicLauncherIconEnabled(enabled: Boolean) {
+        context.prayerAlarmDataStore.edit { prefs ->
+            prefs[Keys.DYNAMIC_LAUNCHER_ICON_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setTerminologyMode(modeName: String) {
+        context.prayerAlarmDataStore.edit { prefs ->
+            prefs[Keys.TERMINOLOGY_MODE] = modeName
+        }
+    }
+
+    suspend fun setAutoUpdateCheckEnabled(enabled: Boolean) {
+        context.prayerAlarmDataStore.edit { prefs ->
+            prefs[Keys.AUTO_UPDATE_CHECK_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setUpdateRepoSlug(repoSlug: String) {
+        context.prayerAlarmDataStore.edit { prefs ->
+            prefs[Keys.UPDATE_REPO_SLUG] = repoSlug
+        }
+    }
+
+    suspend fun recordLastUpdateCheckEpochMs(epochMs: Long) {
+        context.prayerAlarmDataStore.edit { prefs ->
+            prefs[Keys.LAST_UPDATE_CHECK_EPOCH_MS] = epochMs
+        }
+    }
+
+    suspend fun recordLastNotifiedReleaseTag(tag: String) {
+        context.prayerAlarmDataStore.edit { prefs ->
+            prefs[Keys.LAST_NOTIFIED_RELEASE_TAG] = tag
+        }
+    }
+
+    suspend fun setSkippedReleaseTag(tag: String) {
+        context.prayerAlarmDataStore.edit { prefs ->
+            prefs[Keys.SKIPPED_RELEASE_TAG] = tag
         }
     }
 

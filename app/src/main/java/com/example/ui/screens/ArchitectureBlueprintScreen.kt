@@ -10,11 +10,14 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,27 +25,34 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.GpsFixed
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,8 +66,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.BuildConfig
+import com.example.domain.AppUpdateChecker
 import com.example.domain.PrayerCalculationConfig
+import com.example.domain.PrayerIconSlot
 import com.example.domain.PrayerTimeCalculator
+import com.example.domain.TerminologyMode
+import com.example.domain.UpdateCheckUiState
 import com.example.notification.PrayerNotificationHelper
 import com.example.ui.components.AppleHairlineDivider
 import com.example.ui.components.AppleSegmentedControl
@@ -65,6 +80,9 @@ import com.example.ui.components.AsrMadhabSelectorBlock
 import com.example.ui.components.AutoSizeSingleLineText
 import com.example.ui.components.CalculationLivePreviewStrip
 import com.example.ui.components.CalculationMethodSelectorList
+import com.example.ui.components.NoorFivePillarIconTile
+import com.example.ui.components.NoorPillarLoader
+import com.example.ui.components.NoorPillarPalettes
 import com.example.ui.components.SwissInsetGroup
 import com.example.ui.components.SwissSectionLabel
 import com.example.ui.theme.AppThemeMode
@@ -73,6 +91,8 @@ import com.example.ui.theme.HeroCardStyle
 import com.example.ui.theme.NoorTheme
 import com.example.ui.theme.asMonoPrecision
 import com.example.viewmodel.PrayerDashboardUiState
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 /**
@@ -92,6 +112,12 @@ fun ArchitectureBlueprintScreenContent(
     onUpdateThemeMode: (AppThemeMode) -> Unit = {},
     onUpdateHeroCardStyle: (HeroCardStyle) -> Unit = {},
     onUpdateDisplayScaleMode: (DisplayScaleMode) -> Unit = {},
+    onUpdateDynamicLauncherIconEnabled: (Boolean) -> Unit = {},
+    onUpdateTerminologyMode: (TerminologyMode) -> Unit = {},
+    onReplayFullScreenLaunch: (Int?, Boolean) -> Unit = { _, _ -> },
+    onUpdateAutoUpdateCheckEnabled: (Boolean) -> Unit = {},
+    onUpdateReleaseRepoSlug: (String) -> Unit = {},
+    onCheckForUpdatesNow: () -> Unit = {},
     onUpdateCalculationConfig: (PrayerCalculationConfig) -> Unit = {},
     onUpdateAnalyticsTrackingPreference: (Boolean, String?) -> Unit = { _, _ -> },
     onReopenOnboarding: () -> Unit = {},
@@ -102,7 +128,18 @@ fun ArchitectureBlueprintScreenContent(
 ) {
     val context = LocalContext.current
     val colors = NoorTheme.colors
+    val terms = uiState.terms
     var isMethodPickerExpanded by remember { mutableStateOf(false) }
+    var iconPreviewReplayCount by remember { mutableStateOf(0) }
+    var manualPreviewSlot by remember { mutableStateOf<PrayerIconSlot?>(null) }
+    val activePreviewSlot = manualPreviewSlot ?: uiState.activeIconPrayerSlot
+    var manualPreviewDark by remember { mutableStateOf<Boolean?>(null) }
+    val previewDarkTheme = manualPreviewDark ?: NoorTheme.isDark
+    var repoSlugDraft by remember { mutableStateOf(uiState.updateRepoSlug) }
+
+    LaunchedEffect(uiState.updateRepoSlug) {
+        repoSlugDraft = uiState.updateRepoSlug
+    }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -355,6 +392,383 @@ fun ArchitectureBlueprintScreenContent(
                         color = colors.inkSecondary
                     )
                 }
+
+                AppleHairlineDivider(modifier = Modifier.padding(horizontal = 16.dp))
+
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Regional Terminology",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colors.inkPrimary,
+                        fontWeight = FontWeight.Medium
+                    )
+                    AppleSegmentedControl(
+                        options = listOf(
+                            TerminologyMode.AUTO to "Auto",
+                            TerminologyMode.INTERNATIONAL to "International",
+                            TerminologyMode.SOUTH_ASIAN to "South Asian"
+                        ),
+                        selected = uiState.terminologyMode,
+                        onSelect = onUpdateTerminologyMode,
+                        optionTagPrefix = "terminology_mode_option",
+                        modifier = Modifier.testTag("settings_terminology_segmented_control")
+                    )
+                    Text(
+                        text = "Active: ${terms.adhan} · ${terms.jamaah} · ${terms.dhuhr} · ${terms.jumuah} · ${terms.athkaar}. Auto adapts for Pakistan, India & Bangladesh timezones.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.inkSecondary
+                    )
+                }
+
+                AppleHairlineDivider(modifier = Modifier.padding(horizontal = 16.dp))
+
+                // Enhanced Five-Pillar Preview Studio
+                val previewPalette = remember(previewDarkTheme) {
+                    NoorPillarPalettes.forTheme(previewDarkTheme)
+                }
+                val isViewingLiveSlot = activePreviewSlot == uiState.activeIconPrayerSlot
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "Dynamic Prayer Icon",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.inkPrimary,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = if (uiState.dynamicLauncherIconEnabled) {
+                                    val liveSlotLabel = if (uiState.activeIconPrayerSlot == PrayerIconSlot.DEFAULT) {
+                                        "Neutral (Sunrise–${terms.dhuhr})"
+                                    } else {
+                                        "${terms.slotDisplayName(uiState.activeIconPrayerSlot)} live"
+                                    }
+                                    "$liveSlotLabel · Switches on alarms & app exit"
+                                } else {
+                                    "Static neutral Five-Pillar icon"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.inkSecondary
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(10.dp))
+
+                        Switch(
+                            checked = uiState.dynamicLauncherIconEnabled,
+                            onCheckedChange = onUpdateDynamicLauncherIconEnabled,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = colors.accentGold,
+                                uncheckedThumbColor = colors.inkTertiary,
+                                uncheckedTrackColor = colors.segmentedTrack,
+                                uncheckedBorderColor = colors.hairlineStrong
+                            ),
+                            modifier = Modifier.testTag("settings_dynamic_icon_toggle")
+                        )
+                    }
+
+                    // Enlarged Preview Stage + Local Light/Dark Preview Switcher
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(colors.canvasElevated)
+                            .border(0.5.dp, colors.hairline, RoundedCornerShape(14.dp))
+                            .padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        NoorFivePillarIconTile(
+                            activePrayerIndex = activePreviewSlot.pillarIndex,
+                            isDarkTheme = previewDarkTheme,
+                            dynamicEnabled = true,
+                            replayTrigger = iconPreviewReplayCount,
+                            tileSize = 72.dp,
+                            modifier = Modifier.clickable { iconPreviewReplayCount += 1 }
+                        )
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                val slotDotColor = activePreviewSlot.pillarIndex?.let { idx ->
+                                    previewPalette.prayerDots[idx]
+                                }
+                                if (slotDotColor != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(slotDotColor)
+                                    )
+                                }
+                                AutoSizeSingleLineText(
+                                    text = terms.slotDisplayName(activePreviewSlot),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    maxFontSize = 15.sp,
+                                    minFontSize = 12.sp,
+                                    color = colors.inkPrimary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                if (isViewingLiveSlot) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(5.dp))
+                                            .background(colors.accentEmerald.copy(alpha = 0.14f))
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = "LIVE",
+                                            style = MaterialTheme.typography.labelSmall.asMonoPrecision(),
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = colors.accentEmerald
+                                        )
+                                    }
+                                }
+                            }
+
+                            Text(
+                                text = "Preview Mode · ${if (previewDarkTheme) "OLED Dark" else "Apple White"}",
+                                style = MaterialTheme.typography.labelSmall.asMonoPrecision(),
+                                color = colors.inkTertiary
+                            )
+
+                            // Local-only Light / Dark preview switcher (never mutates global app theme)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(colors.segmentedTrack)
+                                    .padding(2.5.dp),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                val lightSelected = !previewDarkTheme
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(if (lightSelected) colors.segmentedThumb else Color.Transparent)
+                                        .clickable {
+                                            manualPreviewDark = false
+                                            iconPreviewReplayCount += 1
+                                        }
+                                        .padding(vertical = 5.dp, horizontal = 6.dp)
+                                        .testTag("settings_preview_theme_light"),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.LightMode,
+                                        contentDescription = "Preview in Light mode",
+                                        tint = if (lightSelected) colors.accentGold else colors.inkSecondary,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "Light",
+                                        style = MaterialTheme.typography.labelSmall.asMonoPrecision(),
+                                        fontSize = 10.5.sp,
+                                        fontWeight = if (lightSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (lightSelected) colors.inkPrimary else colors.inkSecondary
+                                    )
+                                }
+
+                                val darkSelected = previewDarkTheme
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(if (darkSelected) colors.segmentedThumb else Color.Transparent)
+                                        .clickable {
+                                            manualPreviewDark = true
+                                            iconPreviewReplayCount += 1
+                                        }
+                                        .padding(vertical = 5.dp, horizontal = 6.dp)
+                                        .testTag("settings_preview_theme_dark"),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DarkMode,
+                                        contentDescription = "Preview in Dark mode",
+                                        tint = if (darkSelected) colors.accentGold else colors.inkSecondary,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "Dark",
+                                        style = MaterialTheme.typography.labelSmall.asMonoPrecision(),
+                                        fontSize = 10.5.sp,
+                                        fontWeight = if (darkSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (darkSelected) colors.inkPrimary else colors.inkSecondary
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // 6 Interactive Prayer & Neutral Slot Pills (2 crisp rows of 3)
+                    val slotRows = remember {
+                        listOf(
+                            listOf(PrayerIconSlot.FAJR, PrayerIconSlot.DHUHR, PrayerIconSlot.ASR),
+                            listOf(PrayerIconSlot.MAGHRIB, PrayerIconSlot.ISHA, PrayerIconSlot.DEFAULT)
+                        )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        slotRows.forEach { rowSlots ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                rowSlots.forEach { slot ->
+                                    val isSelected = activePreviewSlot == slot
+                                    val isLive = uiState.activeIconPrayerSlot == slot
+                                    val dotColor = slot.pillarIndex?.let { previewPalette.prayerDots[it] }
+                                    Row(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(36.dp)
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .background(
+                                                if (isSelected) colors.segmentedThumb else colors.segmentedTrack.copy(alpha = 0.72f)
+                                            )
+                                            .border(
+                                                width = if (isSelected) 0.9.dp else 0.5.dp,
+                                                color = if (isSelected) {
+                                                    dotColor?.copy(alpha = 0.7f) ?: colors.hairlineStrong
+                                                } else {
+                                                    colors.hairline
+                                                },
+                                                shape = RoundedCornerShape(9.dp)
+                                            )
+                                            .clickable {
+                                                manualPreviewSlot = slot
+                                                iconPreviewReplayCount += 1
+                                            }
+                                            .padding(horizontal = 8.dp)
+                                            .testTag("settings_preview_slot_${slot.name.lowercase(Locale.US)}"),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (dotColor != null) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(6.dp)
+                                                    .clip(CircleShape)
+                                                    .background(dotColor)
+                                            )
+                                        } else {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(6.dp)
+                                                    .clip(CircleShape)
+                                                    .border(1.dp, colors.inkTertiary, CircleShape)
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        AutoSizeSingleLineText(
+                                            text = terms.slotDisplayName(slot),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            maxFontSize = 11.5.sp,
+                                            minFontSize = 9.sp,
+                                            color = if (isSelected) colors.inkPrimary else colors.inkSecondary,
+                                            fontWeight = if (isSelected || isLive) FontWeight.SemiBold else FontWeight.Normal
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Dual Replay Controls: Inline Tile Replay + Full-Screen Launch Overlay Replay
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { iconPreviewReplayCount += 1 },
+                            shape = RoundedCornerShape(9.dp),
+                            border = BorderStroke(0.5.dp, colors.hairlineStrong),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(38.dp)
+                                .testTag("settings_preview_pillar_animation_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = "Replay Five-Pillar icon tile animation",
+                                tint = colors.inkPrimary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            AutoSizeSingleLineText(
+                                text = "Replay Tile",
+                                style = MaterialTheme.typography.labelMedium,
+                                maxFontSize = 12.sp,
+                                minFontSize = 9.5.sp,
+                                color = colors.inkPrimary,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+
+                        Button(
+                            onClick = {
+                                onReplayFullScreenLaunch(
+                                    activePreviewSlot.pillarIndex,
+                                    previewDarkTheme
+                                )
+                            },
+                            shape = RoundedCornerShape(9.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.inkPrimary,
+                                contentColor = colors.surfaceCard
+                            ),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .weight(1.15f)
+                                .height(38.dp)
+                                .testTag("settings_preview_fullscreen_launch_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Fullscreen,
+                                contentDescription = "Replay full-screen cold-start launch animation",
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            AutoSizeSingleLineText(
+                                text = "Full-Screen Launch",
+                                style = MaterialTheme.typography.labelMedium,
+                                maxFontSize = 12.sp,
+                                minFontSize = 9.5.sp,
+                                color = colors.surfaceCard,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -440,7 +854,7 @@ fun ArchitectureBlueprintScreenContent(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "Pre-Adhan Reminder",
+                        text = "Pre-${terms.adhan} Reminder",
                         style = MaterialTheme.typography.titleSmall,
                         color = colors.inkPrimary,
                         fontWeight = FontWeight.Medium
@@ -470,7 +884,7 @@ fun ArchitectureBlueprintScreenContent(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "Pre-Jama'ah Reminder",
+                            text = "Pre-${terms.jamaah} Reminder",
                             style = MaterialTheme.typography.titleSmall,
                             color = colors.inkPrimary,
                             fontWeight = FontWeight.Medium
@@ -501,7 +915,7 @@ fun ArchitectureBlueprintScreenContent(
 
                 // 2C. Adhan Sound
                 SoundTierSelectorRow(
-                    title = "Adhan Alert Sound",
+                    title = "${terms.adhan} Alert Sound",
                     displayLabel = adhanSoundLabel,
                     selectedMode = adhanSoundMode,
                     includeSilentOption = true,
@@ -512,7 +926,7 @@ fun ArchitectureBlueprintScreenContent(
                         if (modeKey == PrayerNotificationHelper.URGENT_SOUND_CUSTOM) {
                             launchCustomTonePickerForTier(
                                 PrayerNotificationHelper.TIER_ADHAN,
-                                "Select Adhan Notification Sound"
+                                "Select ${terms.adhan} Notification Sound"
                             )
                         } else {
                             PrayerNotificationHelper.setTierSoundPreference(
@@ -536,7 +950,7 @@ fun ArchitectureBlueprintScreenContent(
 
                 // 2D. Jama'ah Sound
                 SoundTierSelectorRow(
-                    title = "Jama'ah Alert Sound",
+                    title = "${terms.jamaah} Alert Sound",
                     displayLabel = jamaahSoundLabel,
                     selectedMode = jamaahSoundMode,
                     includeSilentOption = true,
@@ -547,7 +961,7 @@ fun ArchitectureBlueprintScreenContent(
                         if (modeKey == PrayerNotificationHelper.URGENT_SOUND_CUSTOM) {
                             launchCustomTonePickerForTier(
                                 PrayerNotificationHelper.TIER_JAMAAH,
-                                "Select Jama'ah Notification Sound"
+                                "Select ${terms.jamaah} Notification Sound"
                             )
                         } else {
                             PrayerNotificationHelper.setTierSoundPreference(
@@ -586,7 +1000,7 @@ fun ArchitectureBlueprintScreenContent(
                             fontWeight = FontWeight.Medium
                         )
                         Text(
-                            text = "Repeats starting +10m after Jama'ah until marked",
+                            text = "Repeats starting +10m after ${terms.jamaah} until marked",
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.inkSecondary
                         )
@@ -673,9 +1087,9 @@ fun ArchitectureBlueprintScreenContent(
             }
         }
 
-        // Section 4: Jama'ah & Masjid (zero nested card inside card)
+        // Section 4: Jama'ah / Jamaat & Masjid (zero nested card inside card)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SwissSectionLabel(title = "Jama'ah & Masjid")
+            SwissSectionLabel(title = "${terms.jamaah} & Masjid")
             SwissInsetGroup(modifier = Modifier.testTag("settings_jamaah_tracking_card")) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -683,13 +1097,13 @@ fun ArchitectureBlueprintScreenContent(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "Auto-Detect Jama'ah Window",
+                            text = "Auto-Detect ${terms.jamaah} Window",
                             style = MaterialTheme.typography.titleSmall,
                             color = colors.inkPrimary,
                             fontWeight = FontWeight.Medium
                         )
                         Text(
-                            text = "Records Jama'ah automatically when marked near congregation time",
+                            text = "Records ${terms.jamaah} automatically when marked near congregation time",
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.inkSecondary
                         )
@@ -728,7 +1142,7 @@ fun ArchitectureBlueprintScreenContent(
                             fontWeight = FontWeight.Medium
                         )
                         Text(
-                            text = "Silence sound and vibration for 15 minutes from Jama'ah start",
+                            text = "Silence sound and vibration for 15 minutes from ${terms.jamaah} start",
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.inkSecondary
                         )
@@ -798,6 +1212,7 @@ fun ArchitectureBlueprintScreenContent(
                                 )
                             )
                         },
+                        enabled = !uiState.isResolvingGps,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(44.dp)
@@ -808,16 +1223,33 @@ fun ArchitectureBlueprintScreenContent(
                             contentColor = colors.surfaceCard
                         )
                     ) {
-                        Icon(Icons.Rounded.GpsFixed, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        AutoSizeSingleLineText(
-                            text = "Refresh Current GPS Location",
-                            style = MaterialTheme.typography.labelLarge,
-                            maxFontSize = 13.5.sp,
-                            minFontSize = 11.sp,
-                            color = colors.surfaceCard,
-                            fontWeight = FontWeight.Medium
-                        )
+                        if (uiState.isResolvingGps) {
+                            NoorPillarLoader(
+                                activePrayerIndex = null,
+                                isDarkTheme = !NoorTheme.isDark,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            AutoSizeSingleLineText(
+                                text = "Resolving GPS...",
+                                style = MaterialTheme.typography.labelLarge,
+                                maxFontSize = 13.5.sp,
+                                minFontSize = 11.sp,
+                                color = colors.surfaceCard,
+                                fontWeight = FontWeight.Medium
+                            )
+                        } else {
+                            Icon(Icons.Rounded.GpsFixed, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            AutoSizeSingleLineText(
+                                text = "Refresh Current GPS Location",
+                                style = MaterialTheme.typography.labelLarge,
+                                maxFontSize = 13.5.sp,
+                                minFontSize = 11.sp,
+                                color = colors.surfaceCard,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
                     }
                 }
 
@@ -967,6 +1399,255 @@ fun ArchitectureBlueprintScreenContent(
                             color = colors.inkPrimary,
                             fontWeight = FontWeight.Medium
                         )
+                    }
+                }
+            }
+        }
+
+        // Section 7: App Updates (GitHub Releases — App Open + Weekly Background Notification)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SwissSectionLabel(
+                title = "App Updates",
+                trailingText = "v${BuildConfig.VERSION_NAME}"
+            )
+            SwissInsetGroup(modifier = Modifier.testTag("settings_app_updates_card")) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Automatic Weekly Checks",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colors.inkPrimary,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = "Checks GitHub Releases on app open and notifies once every 7 days",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.inkSecondary
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    Switch(
+                        checked = uiState.autoUpdateCheckEnabled,
+                        onCheckedChange = onUpdateAutoUpdateCheckEnabled,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = colors.accentGold,
+                            uncheckedThumbColor = colors.inkTertiary,
+                            uncheckedTrackColor = colors.segmentedTrack,
+                            uncheckedBorderColor = colors.hairlineStrong
+                        ),
+                        modifier = Modifier.testTag("settings_auto_update_toggle")
+                    )
+                }
+
+                AppleHairlineDivider(modifier = Modifier.padding(horizontal = 16.dp))
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "GitHub Release Source",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colors.inkPrimary,
+                        fontWeight = FontWeight.Medium
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = repoSlugDraft,
+                            onValueChange = { repoSlugDraft = it },
+                            singleLine = true,
+                            placeholder = {
+                                Text(
+                                    text = AppUpdateChecker.DEFAULT_REPO_SLUG,
+                                    style = MaterialTheme.typography.bodySmall.asMonoPrecision(),
+                                    color = colors.inkTertiary
+                                )
+                            },
+                            textStyle = MaterialTheme.typography.bodySmall.asMonoPrecision().copy(
+                                color = colors.inkPrimary
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = colors.accentGold,
+                                unfocusedBorderColor = colors.hairlineStrong,
+                                cursorColor = colors.accentGold
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_update_repo_input")
+                        )
+
+                        val hasPendingRepoEdit = repoSlugDraft.trim() != uiState.updateRepoSlug.trim()
+                        OutlinedButton(
+                            onClick = { onUpdateReleaseRepoSlug(repoSlugDraft) },
+                            enabled = hasPendingRepoEdit && repoSlugDraft.isNotBlank(),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(
+                                0.5.dp,
+                                if (hasPendingRepoEdit) colors.accentGold else colors.hairline
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("settings_save_repo_button")
+                        ) {
+                            Text(
+                                text = "Save",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (hasPendingRepoEdit) colors.accentGold else colors.inkTertiary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "Format: owner/repo (default github.com/${AppUpdateChecker.DEFAULT_REPO_SLUG})",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.inkTertiary
+                    )
+                }
+
+                AppleHairlineDivider(modifier = Modifier.padding(horizontal = 16.dp))
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    val lastCheckedLabel = remember(uiState.lastUpdateCheckEpochMs) {
+                        if (uiState.lastUpdateCheckEpochMs <= 0L) {
+                            "Not checked yet"
+                        } else {
+                            val fmt = SimpleDateFormat("MMM d · h:mm a", Locale.US)
+                            "Last checked ${fmt.format(Date(uiState.lastUpdateCheckEpochMs))}"
+                        }
+                    }
+
+                    val (statusText, statusColor) = when (val state = uiState.updateCheckState) {
+                        UpdateCheckUiState.Idle -> lastCheckedLabel to colors.inkSecondary
+                        UpdateCheckUiState.Checking -> "Checking GitHub Releases…" to colors.accentGold
+                        is UpdateCheckUiState.UpToDate -> "Up to date (${state.latestTag}) · $lastCheckedLabel" to colors.accentEmerald
+                        is UpdateCheckUiState.UpdateAvailable -> "Update ${state.info.latestVersionTag} available · ${state.info.releaseTitle}" to colors.accentGold
+                        is UpdateCheckUiState.Error -> state.message to colors.accentCoral
+                    }
+
+                    Text(
+                        text = statusText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = statusColor
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val isChecking = uiState.updateCheckState is UpdateCheckUiState.Checking
+                        OutlinedButton(
+                            onClick = onCheckForUpdatesNow,
+                            enabled = !isChecking,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(0.5.dp, colors.hairlineStrong),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp)
+                                .testTag("settings_check_updates_button")
+                        ) {
+                            if (isChecking) {
+                                NoorPillarLoader(
+                                    activePrayerIndex = null,
+                                    isDarkTheme = NoorTheme.isDark,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                AutoSizeSingleLineText(
+                                    text = "Checking…",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxFontSize = 12.5.sp,
+                                    minFontSize = 10.sp,
+                                    color = colors.inkPrimary,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.SystemUpdate,
+                                    contentDescription = null,
+                                    tint = colors.inkPrimary,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                AutoSizeSingleLineText(
+                                    text = "Check Now",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxFontSize = 12.5.sp,
+                                    minFontSize = 10.sp,
+                                    color = colors.inkPrimary,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+
+                        val availableInfo = (uiState.updateCheckState as? UpdateCheckUiState.UpdateAvailable)?.info
+                        if (availableInfo != null) {
+                            Button(
+                                onClick = {
+                                    runCatching {
+                                        val intent = Intent(
+                                            Intent.ACTION_VIEW,
+                                            Uri.parse(availableInfo.preferredOpenUrl)
+                                        ).apply {
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
+                                        context.startActivity(intent)
+                                    }.onFailure {
+                                        onBannerMessage("Could not open browser for update link")
+                                    }
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colors.inkPrimary,
+                                    contentColor = colors.surfaceCard
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(42.dp)
+                                    .testTag("settings_download_update_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Download,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                AutoSizeSingleLineText(
+                                    text = "Download",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxFontSize = 12.5.sp,
+                                    minFontSize = 10.sp,
+                                    color = colors.surfaceCard,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
                     }
                 }
             }

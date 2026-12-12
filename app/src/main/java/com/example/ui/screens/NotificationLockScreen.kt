@@ -112,6 +112,7 @@ fun NotificationLockScreenContent(
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val colors = NoorTheme.colors
+    val terms = uiState.terms
     val featuredPrayer = uiState.featuredPrayer
     val prayerName = featuredPrayer?.nameEnglish ?: "Asr"
     val prayerArabic = featuredPrayer?.nameArabic ?: "العصر"
@@ -138,7 +139,10 @@ fun NotificationLockScreenContent(
             AlarmTriggerType.STAGE_3_POST_JAMAAH_NAG
         uiState.isFeaturedPrayerActiveWindow && uiState.isSnoozeEnabled ->
             AlarmTriggerType.STAGE_PRE_JAMAAH
-        uiState.isFeaturedPrayerActiveWindow && uiState.heroCountdownSubtitleText.startsWith("Jama'ah in") ->
+        uiState.isFeaturedPrayerActiveWindow && (
+            uiState.heroCountdownSubtitleText.startsWith("${terms.jamaah} in") ||
+                uiState.heroCountdownSubtitleText.startsWith("${terms.jumuah} in")
+            ) ->
             AlarmTriggerType.STAGE_2_ADHAN_COUNTDOWN
         else ->
             AlarmTriggerType.STAGE_1_PST_START
@@ -550,7 +554,7 @@ fun NotificationLockScreenContent(
                             )
                             Icon(
                                 imageVector = Icons.Rounded.Edit,
-                                contentDescription = "Edit Jama'ah time",
+                                contentDescription = "Edit ${terms.jamaah} time",
                                 tint = colors.accentGold,
                                 modifier = Modifier.size(11.dp)
                             )
@@ -620,7 +624,7 @@ fun NotificationLockScreenContent(
                                 verticalArrangement = Arrangement.spacedBy(1.dp)
                             ) {
                                 AutoSizeSingleLineText(
-                                    text = "ADHAN",
+                                    text = terms.adhanUpper,
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFamily = IbmPlexMonoFontFamily,
                                         letterSpacing = 0.6.sp
@@ -674,7 +678,7 @@ fun NotificationLockScreenContent(
                     } else {
                         uiState.heroCountdownSubtitleText
                     }
-                    val jamaahCheckpointLabel = if (featuredPrayer?.settingsKey == "JUMUAH") "Jumu'ah" else "Jama'ah"
+                    val jamaahCheckpointLabel = terms.congregationLabel(featuredPrayer?.settingsKey == "JUMUAH")
                     val adhanFrac = uiState.adhanCheckpointFraction.coerceIn(0.14f, 0.72f)
                     val jamaahFrac = uiState.jamaahCheckpointFraction.coerceIn((adhanFrac + 0.16f).coerceAtMost(0.88f), 0.88f)
                     val isAdhanReached = uiState.isFeaturedPrayerActiveWindow && animatedProgress >= adhanFrac
@@ -809,7 +813,7 @@ fun NotificationLockScreenContent(
                                             showExactCheckpointTimes = !showExactCheckpointTimes
                                         }
                                 ) {
-                                    val adhanText = if (showExactCheckpointTimes) "Adhan $adhanTime" else "Adhan"
+                                    val adhanText = if (showExactCheckpointTimes) "${terms.adhan} $adhanTime" else terms.adhan
                                     val jamaahText = if (showExactCheckpointTimes) "$jamaahCheckpointLabel $jamaahTime" else jamaahCheckpointLabel
 
                                     val minGap = if (showExactCheckpointTimes) 88.dp else 44.dp
@@ -884,7 +888,7 @@ fun NotificationLockScreenContent(
                             val buttonLabel = when {
                                 uiState.isIshaMissedAfterMidnight -> "Log Isha Make-Up (Qada)"
                                 canMarkPrayedNow && isWithinAutoJamaahWindow ->
-                                    "Mark $prayerName Prayed · Jama'ah"
+                                    "Mark $prayerName Prayed · ${terms.jamaah}"
                                 canMarkPrayedNow -> "Mark $prayerName Prayed"
                                 else -> "Unlocks at $pstTime"
                             }
@@ -926,7 +930,7 @@ fun NotificationLockScreenContent(
                                     )
                                     Spacer(modifier = Modifier.width(5.dp))
                                     Text(
-                                        text = "Jama'ah",
+                                        text = terms.jamaah,
                                         style = MaterialTheme.typography.labelLarge,
                                         fontSize = 12.sp,
                                         color = colors.accentEmerald,

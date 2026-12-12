@@ -18,6 +18,9 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.example.MainActivity
 import com.example.R
+import com.example.domain.AppUpdateInfo
+import com.example.domain.IslamicTerminologyResolver
+import com.example.domain.IslamicTerms
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -25,6 +28,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
+import java.util.TimeZone
 
 object PrayerNotificationHelper {
     const val SOFT_PST_CHANNEL_ID = "noor_prayer_pst_soft_channel"
@@ -32,10 +36,13 @@ object PrayerNotificationHelper {
     const val URGENT_CHANNEL_ID = "noor_prayer_urgent_end_channel"
     const val SILENT_JAMAAH_CHANNEL_ID = "noor_prayer_masjid_silent_channel"
     const val TEST_CHANNEL_ID = "noor_prayer_test_channel"
+    const val APP_UPDATES_CHANNEL_ID = "noor_prayer_app_updates_channel"
     const val NOTIFICATION_ID = 1001
     const val TEST_NOTIFICATION_ID = 1002
+    const val APP_UPDATE_NOTIFICATION_ID = 1003
 
     const val PREFS_NAME = "noor_prayer_sound_prefs"
+    const val KEY_USE_SOUTH_ASIAN_TERMS = "use_south_asian_terms"
 
     // Sound Tier Keys (Item 20: Adhan, Jama'ah, and Urgent Warning sound customization)
     const val TIER_ADHAN = "ADHAN"
@@ -80,6 +87,21 @@ object PrayerNotificationHelper {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().putBoolean(KEY_MASJID_AUTO_SILENCE, enabled).apply()
         ensureChannel(context)
+    }
+
+    fun setSouthAsianTermsActive(context: Context, active: Boolean) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(KEY_USE_SOUTH_ASIAN_TERMS, active).apply()
+    }
+
+    fun getActiveTerms(context: Context): IslamicTerms {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val useSouthAsian = if (prefs.contains(KEY_USE_SOUTH_ASIAN_TERMS)) {
+            prefs.getBoolean(KEY_USE_SOUTH_ASIAN_TERMS, false)
+        } else {
+            IslamicTerminologyResolver.isSouthAsianTimeZoneId(TimeZone.getDefault().id)
+        }
+        return if (useSouthAsian) IslamicTerms.SouthAsian else IslamicTerms.International
     }
 
     fun getTierSoundMode(context: Context, tier: String): String {
@@ -374,6 +396,15 @@ object PrayerNotificationHelper {
                 setSound(chimeUri, notifAudioAttributes)
             }
 
+            val appUpdatesChannel = NotificationChannel(
+                APP_UPDATES_CHANNEL_ID,
+                "App Updates",
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "Periodic alerts when a new Noor Prayer release is published"
+                enableVibration(false)
+            }
+
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             manager.createNotificationChannel(softPstChannel)
             manager.createNotificationChannel(standardChannel)
@@ -382,6 +413,7 @@ object PrayerNotificationHelper {
             manager.createNotificationChannel(urgentChannel)
             manager.createNotificationChannel(silentMasjidChannel)
             manager.createNotificationChannel(testChannel)
+            manager.createNotificationChannel(appUpdatesChannel)
         }
     }
 
@@ -498,6 +530,17 @@ object PrayerNotificationHelper {
                 (triggerType == AlarmTriggerType.STAGE_3_POST_JAMAAH_NAG && liveSecPassedSinceJamaah in 0..(15 * 60))
         )
 
+        val terms = getActiveTerms(context)
+        val localizedPrayerName = when {
+            prayerName.equals("Dhuhr", ignoreCase = true) || prayerName.equals("Zuhr", ignoreCase = true) -> terms.dhuhr
+            prayerName.equals("Jumu'ah", ignoreCase = true) || prayerName.equals("Jummah", ignoreCase = true) -> terms.jumuah
+            else -> prayerName
+        }
+        val adhanWord = terms.adhan
+        val jamaahWord = terms.congregationLabel(
+            prayerName.equals("Jumu'ah", ignoreCase = true) || prayerName.equals("Jummah", ignoreCase = true)
+        )
+
         val titleText: String
         val bodyText: String
         val baseSubText: String
@@ -509,8 +552,8 @@ object PrayerNotificationHelper {
 
         when (triggerType) {
             AlarmTriggerType.STAGE_1_PST_START -> {
-                titleText = "$prayerName Started ($pstDisplay) • Jama'ah in $untilJamaahFormatted"
-                bodyText = "Adhan at $adhanTimeFormatted  •  $untilJamaahFormatted until Jama'ah ($jamaahTimeFormatted)"
+                titleText = "$localizedPrayerName Started ($pstDisplay) • $jamaahWord in $untilJamaahFormatted"
+                bodyText = "$adhanWord at $adhanTimeFormatted  •  $untilJamaahFormatted until $jamaahWord ($jamaahTimeFormatted)"
                 baseSubText = "Prayer Start Time"
                 rawChannelToUse = SOFT_PST_CHANNEL_ID
                 rawSoundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
@@ -520,9 +563,9 @@ object PrayerNotificationHelper {
             }
 
             AlarmTriggerType.STAGE_PRE_ADHAN -> {
-                titleText = "$prayerName Adhan Soon ($adhanTimeFormatted)"
-                bodyText = "$untilJamaahFormatted until Jama'ah ($jamaahTimeFormatted)  •  Adhan at $adhanTimeFormatted"
-                baseSubText = "Pre-Adhan Reminder"
+                titleText = "$localizedPrayerName $adhanWord Soon ($adhanTimeFormatted)"
+                bodyText = "$untilJamaahFormatted until $jamaahWord ($jamaahTimeFormatted)  •  $adhanWord at $adhanTimeFormatted"
+                baseSubText = "Pre-$adhanWord Reminder"
                 rawChannelToUse = getActiveTierChannelId(context, TIER_ADHAN)
                 rawSoundUri = resolveTierSoundUri(context, TIER_ADHAN)
                 useLiveChronometer = true
@@ -531,9 +574,9 @@ object PrayerNotificationHelper {
             }
 
             AlarmTriggerType.STAGE_2_ADHAN_COUNTDOWN -> {
-                titleText = "$prayerName Adhan • Jama'ah in $untilJamaahFormatted"
-                bodyText = "$untilJamaahFormatted until Jama'ah ($jamaahTimeFormatted)  •  Adhan $adhanTimeFormatted"
-                baseSubText = "Adhan Call"
+                titleText = "$localizedPrayerName $adhanWord • $jamaahWord in $untilJamaahFormatted"
+                bodyText = "$untilJamaahFormatted until $jamaahWord ($jamaahTimeFormatted)  •  $adhanWord $adhanTimeFormatted"
+                baseSubText = "$adhanWord Call"
                 rawChannelToUse = getActiveTierChannelId(context, TIER_ADHAN)
                 rawSoundUri = resolveTierSoundUri(context, TIER_ADHAN)
                 useLiveChronometer = true
@@ -542,9 +585,9 @@ object PrayerNotificationHelper {
             }
 
             AlarmTriggerType.STAGE_PRE_JAMAAH -> {
-                titleText = "$prayerName Jama'ah in $untilJamaahFormatted ($jamaahTimeFormatted)"
-                bodyText = "$untilJamaahFormatted until $prayerName Jama'ah  •  Jama'ah at $jamaahTimeFormatted"
-                baseSubText = "Pre-Jama'ah Reminder"
+                titleText = "$localizedPrayerName $jamaahWord in $untilJamaahFormatted ($jamaahTimeFormatted)"
+                bodyText = "$untilJamaahFormatted until $localizedPrayerName $jamaahWord  •  $jamaahWord at $jamaahTimeFormatted"
+                baseSubText = "Pre-$jamaahWord Reminder"
                 rawChannelToUse = getActiveTierChannelId(context, TIER_JAMAAH)
                 rawSoundUri = resolveTierSoundUri(context, TIER_JAMAAH)
                 useLiveChronometer = true
@@ -553,9 +596,9 @@ object PrayerNotificationHelper {
             }
 
             AlarmTriggerType.STAGE_JAMAAH_START -> {
-                titleText = "$prayerName Jama'ah ($jamaahTimeFormatted) • $passedJamaahFormatted passed"
-                bodyText = "Jama'ah started  •  $remainingEndFormatted remaining until $prayerName end"
-                baseSubText = if (isInside15mJamaahWindow) "Jama'ah Window (Silent Mode)" else "Jama'ah Started"
+                titleText = "$localizedPrayerName $jamaahWord ($jamaahTimeFormatted) • $passedJamaahFormatted passed"
+                bodyText = "$jamaahWord started  •  $remainingEndFormatted remaining until $localizedPrayerName end"
+                baseSubText = if (isInside15mJamaahWindow) "$jamaahWord Window (Silent Mode)" else "$jamaahWord Started"
                 rawChannelToUse = getActiveTierChannelId(context, TIER_JAMAAH)
                 rawSoundUri = resolveTierSoundUri(context, TIER_JAMAAH)
                 useLiveChronometer = true
@@ -566,11 +609,11 @@ object PrayerNotificationHelper {
             AlarmTriggerType.STAGE_3_POST_JAMAAH_NAG -> {
                 val isPastHalfway = liveSecPassedSinceJamaah >= liveSecRemainingUntilEnd
                 titleText = if (isPastHalfway) {
-                    "$prayerName not prayed • $remainingEndFormatted remaining until $prayerName end"
+                    "$localizedPrayerName not prayed • $remainingEndFormatted remaining until $localizedPrayerName end"
                 } else {
-                    "$prayerName not prayed • $passedJamaahFormatted passed"
+                    "$localizedPrayerName not prayed • $passedJamaahFormatted passed"
                 }
-                bodyText = "$passedJamaahFormatted elapsed since Jama'ah ($jamaahTimeFormatted)  •  $remainingEndFormatted remaining until $prayerName end"
+                bodyText = "$passedJamaahFormatted elapsed since $jamaahWord ($jamaahTimeFormatted)  •  $remainingEndFormatted remaining until $localizedPrayerName end"
                 baseSubText = if (isInside15mJamaahWindow) {
                     "Masjid Silent Window (15m)"
                 } else {
@@ -588,8 +631,8 @@ object PrayerNotificationHelper {
             }
 
             AlarmTriggerType.STAGE_4_URGENT_END_OF_WINDOW -> {
-                titleText = "URGENT: $remainingEndFormatted remaining until $prayerName end!"
-                bodyText = "$prayerName not prayed ($passedJamaahFormatted passed) • Pray now"
+                titleText = "URGENT: $remainingEndFormatted remaining until $localizedPrayerName end!"
+                bodyText = "$localizedPrayerName not prayed ($passedJamaahFormatted passed) • Pray now"
                 baseSubText = "Urgent 15m End Warning"
                 rawChannelToUse = getActiveTierChannelId(context, TIER_URGENT)
                 rawSoundUri = resolveTierSoundUri(context, TIER_URGENT)
@@ -599,8 +642,8 @@ object PrayerNotificationHelper {
             }
 
             AlarmTriggerType.STAGE_QAZA_ROLLOVER -> {
-                titleText = "$prayerName Marked as Qaza"
-                bodyText = "$prayerName window ended unprayed  •  Tap 'Mark as Prayed' once you make it up"
+                titleText = "$localizedPrayerName Marked as Qaza"
+                bodyText = "$localizedPrayerName window ended unprayed  •  Tap 'Mark as Prayed' once you make it up"
                 baseSubText = "Qaza Rollover Alert"
                 rawChannelToUse = SOFT_PST_CHANNEL_ID
                 rawSoundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
@@ -1013,6 +1056,61 @@ object PrayerNotificationHelper {
                 }
             }
         }
+    }
+
+    fun showAppUpdateNotification(
+        context: Context,
+        updateInfo: AppUpdateInfo
+    ): Boolean {
+        ensureChannel(context)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ActivityCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return false
+        }
+        val managerCompat = NotificationManagerCompat.from(context)
+        if (!managerCompat.areNotificationsEnabled()) return false
+
+        val downloadIntent = Intent(Intent.ACTION_VIEW, Uri.parse(updateInfo.preferredOpenUrl)).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+        val downloadPi = PendingIntent.getActivity(
+            context,
+            APP_UPDATE_NOTIFICATION_ID,
+            downloadIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val openAppIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val openAppPi = PendingIntent.getActivity(
+            context,
+            APP_UPDATE_NOTIFICATION_ID + 1,
+            openAppIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notification = NotificationCompat.Builder(context, APP_UPDATES_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_noor_prayer)
+            .setContentTitle("Noor Prayer ${updateInfo.latestVersionTag} available")
+            .setContentText(updateInfo.releaseNotes)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(updateInfo.releaseNotes))
+            .setSubText("App Update")
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+            .setContentIntent(downloadPi)
+            .setAutoCancel(true)
+            .addAction(0, "Download", downloadPi)
+            .addAction(0, "Open App", openAppPi)
+            .build()
+
+        return runCatching {
+            managerCompat.notify(APP_UPDATE_NOTIFICATION_ID, notification)
+            true
+        }.getOrDefault(false)
     }
 
     fun cancelNotification(context: Context) {

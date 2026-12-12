@@ -57,6 +57,7 @@ import com.example.data.AthkaarHabitUiModel
 import com.example.data.DayContributionCell
 import com.example.data.HistoricalDayPrayerUiModel
 import com.example.data.PrayerCompletionStatus
+import com.example.domain.IslamicTerms
 import com.example.ui.components.AppleHairlineDivider
 import com.example.ui.components.AutoSizeSingleLineText
 import com.example.ui.components.SwissInsetGroup
@@ -81,6 +82,7 @@ fun AnalyticsScreenContent(
     isCompactShowcase: Boolean = false
 ) {
     val colors = NoorTheme.colors
+    val terms = uiState.terms
     var selectedGridDateIso by remember { mutableStateOf<String?>(null) }
     val selectedDayCell = remember(selectedGridDateIso, uiState.weeklyGrid) {
         selectedGridDateIso?.let { dateIso ->
@@ -109,7 +111,7 @@ fun AnalyticsScreenContent(
         ) {
             SwissSectionLabel(
                 title = stringResource(R.string.todays_goals_title),
-                trailingText = "${uiState.todayPrayersCompleted}/5 FARDH · ${uiState.todayAthkaarCompleted}/3 ATHKAAR"
+                trailingText = "${uiState.todayPrayersCompleted}/5 FARDH · ${uiState.todayAthkaarCompleted}/3 ${terms.athkaarUpper}"
             )
 
             Row(
@@ -132,7 +134,7 @@ fun AnalyticsScreenContent(
                 VerticalHairline()
                 EditorialKpiColumn(
                     value = "${uiState.jamaahRatePercent}%",
-                    label = "JAMA'AH",
+                    label = terms.jamaahUpper,
                     accentColor = colors.accentEmerald,
                     modifier = Modifier.weight(1f)
                 )
@@ -251,9 +253,9 @@ fun AnalyticsScreenContent(
             }
         }
 
-        // 4. Daily Athkaar (ALL 3 unified inside ONE flat inset group with 0.5dp hairlines)
+        // 4. Daily Athkaar / Azkar (ALL 3 unified inside ONE flat inset group with 0.5dp hairlines)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SwissSectionLabel(title = stringResource(R.string.athkaar_section_title))
+            SwissSectionLabel(title = "Daily ${terms.athkaar}")
 
             SwissInsetGroup {
                 uiState.athkaarList.forEachIndexed { index, habit ->
@@ -282,6 +284,7 @@ fun AnalyticsScreenContent(
         ) {
             HistoricalDayEditorSheetContent(
                 cell = selectedDayCell,
+                terms = terms,
                 onDismiss = { selectedGridDateIso = null },
                 onUpdatePrayer = { prayerItem, isPrayed, isInJamaah, status ->
                     onUpdateHistoricalPrayer(
@@ -474,6 +477,7 @@ private fun QazaBacklogInsetGroup(
 @Composable
 private fun HistoricalDayEditorSheetContent(
     cell: DayContributionCell,
+    terms: IslamicTerms,
     onDismiss: () -> Unit,
     onUpdatePrayer: (HistoricalDayPrayerUiModel, Boolean, Boolean, PrayerCompletionStatus) -> Unit
 ) {
@@ -563,7 +567,7 @@ private fun HistoricalDayEditorSheetContent(
 
                         val statusBadgeText = when {
                             isLockedUpcoming -> "Starts ${item.pstFormatted}"
-                            isJamaah -> "Jama'ah"
+                            isJamaah -> terms.jamaah
                             isIndividual -> "Individual"
                             isQazaMakeup -> "Qaza Done"
                             isMissed -> "Missed"
@@ -614,7 +618,7 @@ private fun HistoricalDayEditorSheetContent(
                             horizontalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             HistoricalStatusOption(
-                                label = "Jama'ah",
+                                label = terms.jamaah,
                                 selected = isJamaah,
                                 activeColor = colors.accentEmerald,
                                 onClick = { onUpdatePrayer(item, true, true, PrayerCompletionStatus.PRAYED_ON_TIME) },

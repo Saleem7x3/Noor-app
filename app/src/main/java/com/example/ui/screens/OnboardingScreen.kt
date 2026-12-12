@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.example.domain.CityLocation
+import com.example.domain.IslamicTerms
 import com.example.domain.PrayerCalculationConfig
 import com.example.domain.PrayerTimeCalculator
 import com.example.ui.components.AppleHairlineDivider
@@ -81,6 +82,7 @@ import com.example.ui.components.AsrMadhabSelectorBlock
 import com.example.ui.components.AutoSizeSingleLineText
 import com.example.ui.components.CalculationLivePreviewStrip
 import com.example.ui.components.CalculationMethodSelectorList
+import com.example.ui.components.NoorPillarLoader
 import com.example.ui.components.SwissInsetGroup
 import com.example.ui.components.SwissSectionLabel
 import com.example.ui.theme.IbmPlexMonoFontFamily
@@ -188,9 +190,9 @@ fun OnboardingScreenContent(
         }
     }
 
-    // Compute time-aware catch-up context for Step 3 whenever city or calculation method changes
-    val catchUpContext = remember(uiState.selectedCity, uiState.calculationConfig, currentStep) {
-        computeOnboardingCatchUpContext(uiState.selectedCity, uiState.calculationConfig)
+    // Compute time-aware catch-up context for Step 3 whenever city, calculation method, or terminology changes
+    val catchUpContext = remember(uiState.selectedCity, uiState.calculationConfig, uiState.terms, currentStep) {
+        computeOnboardingCatchUpContext(uiState.selectedCity, uiState.calculationConfig, uiState.terms)
     }
 
     Box(
@@ -307,6 +309,7 @@ fun OnboardingScreenContent(
 
                         2 -> OnboardingCatchUpStep(
                             catchUpContext = catchUpContext,
+                            terms = uiState.terms,
                             selections = catchUpSelections
                         )
 
@@ -536,10 +539,10 @@ private fun OnboardingLocationStep(
                         .testTag("onboarding_use_gps_button")
                 ) {
                     if (uiState.isResolvingGps) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                            color = colors.onAccentGold
+                        NoorPillarLoader(
+                            activePrayerIndex = null,
+                            isDarkTheme = !NoorTheme.isDark,
+                            modifier = Modifier.size(22.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
@@ -602,10 +605,10 @@ private fun OnboardingLocationStep(
             },
             trailingIcon = {
                 if (uiState.isSearchingLocations) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
-                        color = colors.accentGold
+                    NoorPillarLoader(
+                        activePrayerIndex = null,
+                        isDarkTheme = NoorTheme.isDark,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             },
@@ -800,6 +803,7 @@ private fun OnboardingCalculationStep(
 @Composable
 private fun OnboardingCatchUpStep(
     catchUpContext: OnboardingCatchUpContext,
+    terms: IslamicTerms,
     selections: MutableMap<String, OnboardingCatchUpChoice>
 ) {
     val colors = NoorTheme.colors
@@ -840,7 +844,7 @@ private fun OnboardingCatchUpStep(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         QuickBatchPill(
-            label = "All Jama'ah",
+            label = "All ${terms.jamaah}",
             accentColor = colors.accentEmerald,
             onClick = {
                 catchUpContext.prayers.forEach { p ->
@@ -922,7 +926,7 @@ private fun OnboardingCatchUpStep(
                         horizontalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         CatchUpOptionChip(
-                            label = "Jama'ah",
+                            label = terms.jamaah,
                             selected = current == OnboardingCatchUpChoice.JAMAAH,
                             activeColor = colors.accentEmerald,
                             onClick = {
@@ -1226,7 +1230,8 @@ private fun SummaryKeyValueRow(
 
 private fun computeOnboardingCatchUpContext(
     city: CityLocation,
-    config: PrayerCalculationConfig
+    config: PrayerCalculationConfig,
+    terms: IslamicTerms
 ): OnboardingCatchUpContext {
     val cityTz = PrayerTimeCalculator.getTimeZoneForCity(city)
     val nowCal = Calendar.getInstance(cityTz)
@@ -1252,7 +1257,7 @@ private fun computeOnboardingCatchUpContext(
                 OnboardingCatchUpPrayerRow("FAJR", "Fajr", "الفجر", yesterdayCalc.fajrMinutes),
                 OnboardingCatchUpPrayerRow(
                     "DHUHR",
-                    if (isYesterdayFriday) "Jumu'ah" else "Dhuhr",
+                    if (isYesterdayFriday) terms.jumuah else terms.dhuhr,
                     if (isYesterdayFriday) "الجمعة" else "الظهر",
                     yesterdayCalc.dhuhrMinutes
                 ),
@@ -1270,7 +1275,7 @@ private fun computeOnboardingCatchUpContext(
         OnboardingCatchUpPrayerRow("FAJR", "Fajr", "الفجر", todayCalc.fajrMinutes),
         OnboardingCatchUpPrayerRow(
             "DHUHR",
-            if (isTodayFriday) "Jumu'ah" else "Dhuhr",
+            if (isTodayFriday) terms.jumuah else terms.dhuhr,
             if (isTodayFriday) "الجمعة" else "الظهر",
             todayCalc.dhuhrMinutes
         ),
@@ -1284,7 +1289,7 @@ private fun computeOnboardingCatchUpContext(
         targetDateIso = todayIso,
         isPastMidnightYesterdayMode = false,
         heading = "Today's Prayers So Far",
-        subtitle = "Mark any prayers that have already started on $friendlyDate as Jama'ah, Solo, Qaza, or Missed.",
+        subtitle = "Mark any prayers that have already started on $friendlyDate as ${terms.jamaah}, Solo, Qaza, or Missed.",
         prayers = passedToday
     )
 }

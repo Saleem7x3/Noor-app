@@ -3,10 +3,14 @@ package com.example.notification
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.example.BuildConfig
 import com.example.data.AppDatabase
 import com.example.data.PrayerAlarmDataStore
 import com.example.data.PrayerCompletionStatus
 import com.example.data.PrayerRecordEntity
+import com.example.domain.AppUpdateCheckResult
+import com.example.domain.AppUpdateChecker
+import com.example.domain.LauncherIconManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -64,8 +68,40 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
                     Intent.ACTION_TIMEZONE_CHANGED,
                     "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" -> {
                         scheduler.syncAndArmAllDailyAlarms(
-                            postActiveWindowNotificationIfNeeded = true
+                            postActiveWindowNotificationIfNeeded = true,
+                            syncLauncherIconNow = true
                         )
+                    }
+
+                    ExactPrayerAlarmScheduler.ACTION_SYNC_LAUNCHER_ICON -> {
+                        LauncherIconManager.syncIcon(context)
+                        scheduler.scheduleNextLauncherIconBoundarySync()
+                    }
+
+                    ExactPrayerAlarmScheduler.ACTION_CHECK_APP_UPDATE -> {
+                        val runtimeState = alarmDataStore.runtimeStateFlow.first()
+                        if (runtimeState.autoUpdateCheckEnabled) {
+                            val result = AppUpdateChecker.fetchLatestRelease(
+                                repoSlug = runtimeState.updateRepoSlug,
+                                currentVersionName = BuildConfig.VERSION_NAME,
+                                currentVersionCode = BuildConfig.VERSION_CODE
+                            )
+                            alarmDataStore.recordLastUpdateCheckEpochMs(System.currentTimeMillis())
+                            if (result is AppUpdateCheckResult.UpdateAvailable) {
+                                val info = result.info
+                                val alreadyNotified = info.latestVersionTag == runtimeState.lastNotifiedReleaseTag
+                                val isSkipped = info.latestVersionTag == runtimeState.skippedReleaseTag
+                                if (!alreadyNotified && !isSkipped) {
+                                    val posted = PrayerNotificationHelper.showAppUpdateNotification(context, info)
+                                    if (posted) {
+                                        alarmDataStore.recordLastNotifiedReleaseTag(info.latestVersionTag)
+                                    }
+                                }
+                            }
+                            scheduler.scheduleWeeklyUpdateCheck(
+                                forceNextDelayMs = AppUpdateChecker.WEEKLY_CHECK_INTERVAL_MS
+                            )
+                        }
                     }
 
                     ExactPrayerAlarmScheduler.ACTION_MARK_PRAYED -> {
@@ -296,7 +332,10 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
                                 reason = "$prayerName window ended • Auto-marked as Qaza",
                                 stageLabel = "WINDOW_ENDED_QADA"
                             )
-                            scheduler.syncAndArmAllDailyAlarms(postActiveWindowNotificationIfNeeded = false)
+                            scheduler.syncAndArmAllDailyAlarms(
+                                postActiveWindowNotificationIfNeeded = false,
+                                syncLauncherIconNow = true
+                            )
                             return@launch
                         }
 
@@ -357,6 +396,10 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
                                             scheduler.cancelAllAlarmsForPrayer(previousPrayerId)
                                         }
                                     }
+                                }
+
+                                if (triggerType == AlarmTriggerType.STAGE_1_PST_START) {
+                                    LauncherIconManager.syncIcon(context)
                                 }
 
                                 if (triggerType == AlarmTriggerType.STAGE_1_PST_START && prayerId == "FAJR") {

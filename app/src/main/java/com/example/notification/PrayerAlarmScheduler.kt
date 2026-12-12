@@ -8,8 +8,12 @@ import android.os.Build
 import com.example.data.AppDatabase
 import com.example.data.PrayerAlarmDataStore
 import com.example.data.PrayerRepository
+import com.example.domain.AppUpdateChecker
 import com.example.domain.CityLocation
+import com.example.domain.IslamicTerminologyResolver
+import com.example.domain.LauncherIconManager
 import com.example.domain.PrayerTimeCalculator
+import com.example.domain.TerminologyMode
 import kotlinx.coroutines.flow.first
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -167,7 +171,8 @@ class ExactPrayerAlarmScheduler(private val context: Context) {
      */
     suspend fun syncAndArmAllDailyAlarms(
         cityOverride: CityLocation? = null,
-        postActiveWindowNotificationIfNeeded: Boolean = false
+        postActiveWindowNotificationIfNeeded: Boolean = false,
+        syncLauncherIconNow: Boolean = false
     ) {
         val db = AppDatabase.getInstance(appContext)
         val dao = db.prayerDao()
@@ -520,6 +525,175 @@ class ExactPrayerAlarmScheduler(private val context: Context) {
                 eventDescription = nextArmedSummary
             )
         }
+
+        // Keep notification terminology synchronized with selected city + TerminologyMode
+        val terms = IslamicTerminologyResolver.resolve(
+            mode = TerminologyMode.fromStoredName(runtimeState.terminologyMode),
+            city = city
+        )
+        PrayerNotificationHelper.setSouthAsianTermsActive(appContext, terms.isSouthAsian)
+
+        // Arm the next Five-Pillar launcher icon transition boundary (Fajr, Sunrise, Dhuhr, Asr, Maghrib, Isha)
+        scheduleNextLauncherIconBoundarySync(cityOverride = city)
+        if (syncLauncherIconNow) {
+            LauncherIconManager.syncIcon(appContext, cityOverride = city)
+        }
+
+        // Arm the periodic 7-day background release update check
+        scheduleWeeklyUpdateCheck()
+    }
+
+    /**
+     * Schedules a single lightweight background alarm at the next upcoming prayer/Sunrise
+     * boundary so the dynamic Five-Pillar launcher icon updates promptly even if a prayer was
+     * already prayed or its notification was dismissed (including the Sunrise -> Default transition).
+     */
+    suspend fun scheduleNextLauncherIconBoundarySync(cityOverride: CityLocation? = null) {
+        val alarmDataStore = PrayerAlarmDataStore(appContext)
+        val runtimeState = alarmDataStore.runtimeStateFlow.first()
+        val intent = Intent(appContext, PrayerAlarmReceiver::class.java).apply {
+            action = ACTION_SYNC_LAUNCHER_ICON
+        }
+        val existingPi = PendingIntent.getBroadcast(
+            appContext,
+            REQUEST_CODE_ICON_BOUNDARY_SYNC,
+            intent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        if (!runtimeState.dynamicLauncherIconEnabled) {
+            if (existingPi != null) {
+                alarmManager.cancel(existingPi)
+                existingPi.cancel()
+            }
+            return
+        }
+
+        val db = AppDatabase.getInstance(appContext)
+        val repository = PrayerRepository(db.prayerDao())
+        val city = cityOverride
+            ?: alarmDataStore.getSavedCitySnapshot()?.first
+            ?: repository.getSavedSelectedCity()?.first
+            ?: PrayerTimeCalculator.detectBestDefaultCityForDeviceTimeZone()
+
+        val calcConfig = runtimeState.toCalculationConfig()
+        val cityTz = PrayerTimeCalculator.getTimeZoneForCity(city)
+        val nowCal = Calendar.getInstance(cityTz)
+        val todayStartCal = (nowCal.clone() as Calendar).apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val tomorrowStartCal = (todayStartCal.clone() as Calendar).apply {
+            add(Calendar.DAY_OF_YEAR, 1)
+        }
+
+        val todayCalc = PrayerTimeCalculator.calculateDailyPrayers(city, todayStartCal, calcConfig)
+        val tomorrowCalc = PrayerTimeCalculator.calculateDailyPrayers(city, tomorrowStartCal, calcConfig)
+
+        val todayStartMs = todayStartCal.timeInMillis
+        val tomorrowStartMs = tomorrowStartCal.timeInMillis
+        val candidateBoundaries = listOf(
+            todayStartMs + todayCalc.fajrMinutes * 60_000L,
+            todayStartMs + todayCalc.sunriseMinutes * 60_000L,
+            todayStartMs + todayCalc.dhuhrMinutes * 60_000L,
+            todayStartMs + todayCalc.asrMinutes * 60_000L,
+            todayStartMs + todayCalc.maghribMinutes * 60_000L,
+            todayStartMs + todayCalc.ishaMinutes * 60_000L,
+            tomorrowStartMs + tomorrowCalc.fajrMinutes * 60_000L,
+            tomorrowStartMs + tomorrowCalc.sunriseMinutes * 60_000L
+        ).sorted()
+
+        val nowMs = System.currentTimeMillis()
+        val nextBoundaryMs = candidateBoundaries.firstOrNull { it > nowMs + 5_000L } ?: return
+
+        val pendingIntent = PendingIntent.getBroadcast(
+            appContext,
+            REQUEST_CODE_ICON_BOUNDARY_SYNC,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
+                alarmManager.setAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    nextBoundaryMs,
+                    pendingIntent
+                )
+            } else {
+                alarmManager.setExactAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    nextBoundaryMs,
+                    pendingIntent
+                )
+            }
+        } catch (_: SecurityException) {
+            alarmManager.setAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP,
+                nextBoundaryMs,
+                pendingIntent
+            )
+        }
+    }
+
+    /**
+     * Schedules a lightweight background update check once every 7 days (when enabled in Settings).
+     */
+    suspend fun scheduleWeeklyUpdateCheck(forceNextDelayMs: Long? = null) {
+        val alarmDataStore = PrayerAlarmDataStore(appContext)
+        val runtimeState = alarmDataStore.runtimeStateFlow.first()
+        val intent = Intent(appContext, PrayerAlarmReceiver::class.java).apply {
+            action = ACTION_CHECK_APP_UPDATE
+        }
+        val existingPi = PendingIntent.getBroadcast(
+            appContext,
+            REQUEST_CODE_WEEKLY_UPDATE_CHECK,
+            intent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        if (!runtimeState.autoUpdateCheckEnabled) {
+            if (existingPi != null) {
+                alarmManager.cancel(existingPi)
+                existingPi.cancel()
+            }
+            return
+        }
+
+        val nowMs = System.currentTimeMillis()
+        val targetEpochMs = when {
+            forceNextDelayMs != null -> nowMs + forceNextDelayMs.coerceAtLeast(60_000L)
+            runtimeState.lastUpdateCheckEpochMs > 0L -> {
+                maxOf(
+                    nowMs + AppUpdateChecker.APP_OPEN_CHECK_COOLDOWN_MS,
+                    runtimeState.lastUpdateCheckEpochMs + AppUpdateChecker.WEEKLY_CHECK_INTERVAL_MS
+                )
+            }
+            else -> nowMs + AppUpdateChecker.WEEKLY_CHECK_INTERVAL_MS
+        }
+
+        val pendingIntent = PendingIntent.getBroadcast(
+            appContext,
+            REQUEST_CODE_WEEKLY_UPDATE_CHECK,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        runCatching {
+            alarmManager.setAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP,
+                targetEpochMs,
+                pendingIntent
+            )
+        }.onFailure {
+            alarmManager.set(
+                AlarmManager.RTC_WAKEUP,
+                targetEpochMs,
+                pendingIntent
+            )
+        }
     }
 
     companion object {
@@ -527,8 +701,12 @@ class ExactPrayerAlarmScheduler(private val context: Context) {
         const val ACTION_MARK_PRAYED = "com.example.action.MARK_PRAYED"
         const val ACTION_SNOOZE_5M = "com.example.action.SNOOZE_5M"
         const val ACTION_DISMISS_NAG = "com.example.action.DISMISS_NAG"
+        const val ACTION_SYNC_LAUNCHER_ICON = "com.example.action.SYNC_LAUNCHER_ICON"
+        const val ACTION_CHECK_APP_UPDATE = "com.example.action.CHECK_APP_UPDATE"
 
         const val REQUEST_CODE_TOMORROW_FAJR_ROLLOVER = 990_101
+        const val REQUEST_CODE_ICON_BOUNDARY_SYNC = 990_201
+        const val REQUEST_CODE_WEEKLY_UPDATE_CHECK = 990_301
 
         const val EXTRA_PRAYER_ID = "extra_prayer_id"
         const val EXTRA_PRAYER_NAME = "extra_prayer_name"

@@ -26,7 +26,12 @@
 - **True Islamic Midnight & Late-Night Isha**: Calculates true solar Islamic midnight (midpoint between Maghrib and Fajr) and keeps unprayed Isha actionable on the hero screen until Fajr.
 - **Prohibited Solar Windows (Makruh)**: Collapsible daily tracker highlighting Sunrise, Zawal (solar noon), and Sunset windows when active.
 
-### Editorial Swiss Minimal UI, Scaling & Themes
+### Editorial Swiss Minimal UI, Five-Pillar Identity & Themes
+- **Five-Pillar Matrix Dynamic Adaptive Icons (10 Variants + Neutral Default) & Interactive Preview Studio**: Automatically updates the home-screen launcher icon across **5 prayer windows × Light/Dark** themes (**Fajr** Sky Blue, **Dhuhr/Zuhr** Gold, **Asr** Amber, **Maghrib** Coral Red, **Isha** Indigo — staying on Isha post-midnight before Fajr, and resting on a neutral **Five-Pillar Default** icon with no colored dot between Sunrise and Dhuhr), complete with Android 13+ monochrome themed icon layers. **Settings → Appearance** includes an enlarged **Five-Pillar Preview Studio** with interactive prayer pills, a local Light/Dark preview switcher, tile animation replay, and an on-demand **Full-Screen Launch** overlay replay.
+- **Theme-Aware 5-Pillar Cold-Start & In-App Loader**: Plays a smooth theme-matched Five-Pillar settle animation (`NoorLaunchOverlay`) once per cold start before crossfading into the app, and powers indeterminate 1→5 wave loaders for live GPS resolution, city search, and update checks.
+- **Regional Islamic Terminology (`Auto` · `International` · `South Asian`)**: Automatically adapts terminology to **Azan**, **Jamaat**, **Zuhr**, **Jummah**, and **Azkar** for Pakistan, India, and Bangladesh timezones/cities (and **Adhan**, **Jama'ah**, **Dhuhr**, **Jumu'ah**, **Athkaar** elsewhere), with an instant override toggle in **Settings → Appearance** propagating across every screen, dialog, and notification.
+- **Cycling Upcoming Hero Countdown (Screen 2)**: Once the current prayer is marked prayed (or before the next prayer window starts), the Prayers hero countdown cycles smoothly every 2.8s (or on tap) across **Next prayer in**, **Next Adhan/Azan in**, and **Next Jama'ah/Jamaat/Jumu'ah/Jummah in** with stage indicator dots.
+- **Auto-Update Recommendations (App Open + Weekly Background Notification)**: Checks **GitHub Releases** on app open (throttled) and once every **7 days** in the background, presenting an editorial update recommendation dialog (**Download Update**, **Later**, **Skip Version**) and a dedicated **App Updates** notification channel, configurable in **Settings → App Updates**.
 - **Dual Theme System**: Switch seamlessly between **System Auto**, **Apple White** (warm gallery off-white `#F6F6F4` & pure white inset surfaces), and true **OLED Dark** (`#000000` canvas & obsidian surfaces), persisted via DataStore.
 - **Switchable Prayer Hero Style**: Choose between the framed **Wave Card** with calm multi-layered animated solar waves (default) or the borderless **Minimal Editorial** typographic hero in **Settings → Appearance**.
 - **Bottom Dynamic Island Alert Squircle**: Persistent Qaza Pending (`Log 1`), locked prayer alerts, status notices, and 4-second Undo prompts live inside a floating squircle positioned above the **Prayers** and **Analytics** navigation buttons, morphing smoothly in place.
@@ -58,20 +63,22 @@
 ## Architecture & Tech Stack
 
 ```text
-MainActivity (Edge-to-Edge + Dynamic Light/Dark System Bars)
+MainActivity (Edge-to-Edge + Dynamic Light/Dark System Bars + 11 Launcher Aliases)
+ ├── NoorLaunchOverlay                    (Theme-Aware 5-Pillar Cold-Start Animation)
  ├── OnboardingScreenContent              (First-Time 4-Step Setup Flow)
  └── NoorPrayerAppRoot (Floating Minimal Dock + 4 Screens)
       ├── NotificationLockScreenContent   (Alerts & Lock Screen Preview)
       ├── PrayerHomeScreenContent         (Open Hero, Daily Prayers, Makruh, Modals)
       ├── AnalyticsScreenContent          (KPI Strip, Qaza Backlog, 7w Grid, Athkaar)
-      └── ArchitectureBlueprintScreen     (Appearance, Calculation, Madhab, Reminders, GPS)
+      └── ArchitectureBlueprintScreen     (Appearance, Dynamic Icon, Calculation, Madhab, GPS)
                     │
                     ▼
            PrayerHabitViewModel (StateFlow<PrayerDashboardUiState>)
           ├── PrayerTimeCalculator        (12 Global Methods + Manual Angles + Hanafi/Standard Asr)
+          ├── LauncherIconManager         (10 Prayer × Theme Aliases + Neutral Default Sync)
           ├── PrayerHabitDatabase (Room)  (Daily logs, custom timings, Athkaar, history)
-          ├── PrayerAlarmDataStore        (Onboarding, calculation config, theme, intervals)
-          └── PrayerAlarmScheduler        (Exact AlarmManager + BroadcastReceiver loop)
+          ├── PrayerAlarmDataStore        (Onboarding, calculation config, theme, icon toggle)
+          └── PrayerAlarmScheduler        (Exact AlarmManager + BroadcastReceiver + Icon Sync)
 ```
 
 - **UI**: Jetpack Compose, Material 3, Edge-to-Edge WindowInsets

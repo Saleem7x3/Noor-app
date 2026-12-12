@@ -34,7 +34,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -72,9 +71,11 @@ import com.example.R
 import com.example.data.PrayerCompletionStatus
 import com.example.data.PrayerItemUiModel
 import com.example.domain.CityLocation
+import com.example.domain.IslamicTerms
 import com.example.domain.PrayerTimeCalculator
 import com.example.ui.components.AppleHairlineDivider
 import com.example.ui.components.AutoSizeSingleLineText
+import com.example.ui.components.NoorPillarLoader
 import com.example.ui.components.SwissInsetGroup
 import com.example.ui.components.appleSpringClickable
 import com.example.ui.theme.IbmPlexMonoFontFamily
@@ -91,11 +92,13 @@ internal fun PrayerCompletionChoiceDialog(
     isWithinJamaahWindow: Boolean,
     autoJamaahWindowMinutes: Int,
     onChooseMode: (Boolean) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    terms: IslamicTerms = IslamicTerms.International
 ) {
     val colors = NoorTheme.colors
     val jamaahFormatted = PrayerTimeCalculator.formatMinutesTo12Hour(prayer.jamaahMinutes)
     val isQaza = prayer.completionStatus == PrayerCompletionStatus.MISSED_QADA
+    val congregationWord = terms.congregationLabel(prayer.settingsKey == "JUMUAH")
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -183,7 +186,7 @@ internal fun PrayerCompletionChoiceDialog(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Mosque,
-                            contentDescription = "Prayed in Jama'ah",
+                            contentDescription = "Prayed in $congregationWord",
                             tint = colors.accentEmerald,
                             modifier = Modifier.size(20.dp)
                         )
@@ -193,7 +196,7 @@ internal fun PrayerCompletionChoiceDialog(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    text = "Prayed in Jama'ah",
+                                    text = "Prayed in $congregationWord",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = colors.inkPrimary,
                                     fontWeight = FontWeight.Medium
@@ -213,9 +216,9 @@ internal fun PrayerCompletionChoiceDialog(
                             }
                             Text(
                                 text = if (isWithinJamaahWindow) {
-                                    "Within ±${autoJamaahWindowMinutes}m of Jama'ah ($jamaahFormatted)"
+                                    "Within ±${autoJamaahWindowMinutes}m of $congregationWord ($jamaahFormatted)"
                                 } else {
-                                    "Congregation · Jama'ah $jamaahFormatted"
+                                    "Congregation · $congregationWord $jamaahFormatted"
                                 },
                                 style = MaterialTheme.typography.bodySmall.withTabularDigits(),
                                 color = colors.inkSecondary
@@ -293,6 +296,7 @@ fun PrayerTimeConfigDialog(
     onDismissJamaahDialog: () -> Unit
 ) {
     val colors = NoorTheme.colors
+    val terms = uiState.terms
     val editingPrayer = uiState.editingJamaahPrayer
     if (editingPrayer != null) {
         val isMiddayPrayer = editingPrayer.id == "DHUHR" || editingPrayer.settingsKey == "JUMUAH"
@@ -360,8 +364,8 @@ fun PrayerTimeConfigDialog(
         }
 
         val activeDisplayName = when (selectedSettingsKey) {
-            "JUMUAH" -> "Friday Jumu'ah"
-            "DHUHR" -> "Daily Dhuhr"
+            "JUMUAH" -> "Friday ${terms.jumuah}"
+            "DHUHR" -> "Daily ${terms.dhuhr}"
             else -> editingPrayer.nameEnglish
         }
 
@@ -418,7 +422,7 @@ fun PrayerTimeConfigDialog(
                                     .testTag("tab_config_jumuah")
                             ) {
                                 Text(
-                                    text = "Jumu'ah (Fri)",
+                                    text = "${terms.jumuah} (Fri)",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontSize = 12.sp,
                                     color = if (isJumuahTab) colors.inkPrimary else colors.inkSecondary,
@@ -439,7 +443,7 @@ fun PrayerTimeConfigDialog(
                                     .testTag("tab_config_dhuhr")
                             ) {
                                 Text(
-                                    text = "Dhuhr (Daily)",
+                                    text = "${terms.dhuhr} (Daily)",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontSize = 12.sp,
                                     color = if (!isJumuahTab) colors.inkPrimary else colors.inkSecondary,
@@ -468,12 +472,12 @@ fun PrayerTimeConfigDialog(
                             }
                             Text("→", color = colors.inkTertiary, fontSize = 11.sp)
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("ADHAN", style = MaterialTheme.typography.labelSmall, fontSize = 9.sp, color = colors.inkTertiary)
+                                Text(terms.adhanUpper, style = MaterialTheme.typography.labelSmall, fontSize = 9.sp, color = colors.inkTertiary)
                                 Text(adhan12h, style = MaterialTheme.typography.labelMedium.asMonoPrecision(), color = colors.inkPrimary, fontWeight = FontWeight.SemiBold)
                             }
                             Text("→", color = colors.inkTertiary, fontSize = 11.sp)
                             Column(horizontalAlignment = Alignment.End) {
-                                Text("JAMA'AH", style = MaterialTheme.typography.labelSmall, fontSize = 9.sp, color = colors.accentGold)
+                                Text(terms.congregationUpper(selectedSettingsKey == "JUMUAH"), style = MaterialTheme.typography.labelSmall, fontSize = 9.sp, color = colors.accentGold)
                                 Text(jamaah12h, style = MaterialTheme.typography.labelMedium.asMonoPrecision(), color = colors.accentGold, fontWeight = FontWeight.SemiBold)
                             }
                         }
@@ -500,7 +504,7 @@ fun PrayerTimeConfigDialog(
                                 .testTag("tier_tab_adhan")
                         ) {
                             Text(
-                                text = "Adhan Time",
+                                text = "${terms.adhan} Time",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontSize = 12.sp,
                                 color = if (isAdhanTab) colors.inkPrimary else colors.inkSecondary,
@@ -521,7 +525,7 @@ fun PrayerTimeConfigDialog(
                                 .testTag("tier_tab_jamaah")
                         ) {
                             Text(
-                                text = "Jama'ah Time",
+                                text = "${terms.congregationLabel(selectedSettingsKey == "JUMUAH")} Time",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontSize = 12.sp,
                                 color = if (!isAdhanTab) colors.inkPrimary else colors.inkSecondary,
@@ -590,7 +594,7 @@ fun PrayerTimeConfigDialog(
                                 .testTag("mode_offset_minutes")
                         ) {
                             Text(
-                                text = if (activeTierTab == "ADHAN") "PST Offset" else "Adhan Offset",
+                                text = if (activeTierTab == "ADHAN") "PST Offset" else "${terms.adhan} Offset",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontSize = 11.5.sp,
                                 color = if (!isCurrentTierFixed) colors.accentGold else colors.inkSecondary,
@@ -614,11 +618,11 @@ fun PrayerTimeConfigDialog(
                             fontWeight = FontWeight.SemiBold
                         )
                         val detailText = if (activeTierTab == "ADHAN") {
-                            if (useFixedAdhanMode) "$adhan24h · Fixed Adhan"
+                            if (useFixedAdhanMode) "$adhan24h · Fixed ${terms.adhan}"
                             else "$adhan24h · +${adhanOffsetValue}m from PST"
                         } else {
-                            if (useFixedJamaahMode) "$jamaah24h · Fixed Jama'ah"
-                            else "$jamaah24h · +${jamaahOffsetValue}m from Adhan"
+                            if (useFixedJamaahMode) "$jamaah24h · Fixed ${terms.congregationLabel(selectedSettingsKey == "JUMUAH")}"
+                            else "$jamaah24h · +${jamaahOffsetValue}m from ${terms.adhan}"
                         }
                         Text(
                             text = detailText,
@@ -1082,10 +1086,10 @@ internal fun LocationSearchModalDialog(
                     },
                     trailingIcon = {
                         if (uiState.isSearchingLocations) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 1.5.dp,
-                                color = colors.accentGold
+                            NoorPillarLoader(
+                                activePrayerIndex = null,
+                                isDarkTheme = NoorTheme.isDark,
+                                modifier = Modifier.size(22.dp)
                             )
                         } else if (uiState.locationSearchQuery.isNotEmpty()) {
                             IconButton(onClick = { onQueryChanged("") }) {
