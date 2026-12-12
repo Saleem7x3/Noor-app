@@ -197,6 +197,7 @@ fun NotificationLockScreenContent(
             )
 
             LockPreviewCard(
+                featuredPrayerId = featuredPrayer?.id ?: prayerNameEnglish,
                 headerStatusLabel = uiState.heroHeaderStatusLabel,
                 jamaahPillText = jamaahPillText,
                 prayerNameEnglish = prayerNameEnglish,
@@ -215,6 +216,7 @@ fun NotificationLockScreenContent(
                 fallbackSnoozeEnabled = uiState.isSnoozeEnabled,
                 fallbackBlinkItems = uiState.lockScreenBlinkItems,
                 fallbackCountdownText = uiState.heroCountdownSubtitleText,
+                fallbackProgressLeftLabel = uiState.progressLeftLabelText,
                 fallbackProgressFraction = uiState.notificationProgressFraction,
                 liveCountdownFlow = liveCountdownFlow,
                 isTightDisplay = isTightDisplay,

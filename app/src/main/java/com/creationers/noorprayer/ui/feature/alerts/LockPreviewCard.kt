@@ -2,7 +2,12 @@ package com.creationers.noorprayer.ui.feature.alerts
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -38,12 +43,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -276,6 +285,7 @@ internal fun LockScreenClockHeader(
 
 @Composable
 internal fun LockPreviewCard(
+    featuredPrayerId: String = "",
     headerStatusLabel: String,
     jamaahPillText: String,
     prayerNameEnglish: String,
@@ -294,6 +304,7 @@ internal fun LockPreviewCard(
     fallbackSnoozeEnabled: Boolean,
     fallbackBlinkItems: List<String>,
     fallbackCountdownText: String,
+    fallbackProgressLeftLabel: String = "",
     fallbackProgressFraction: Float,
     liveCountdownFlow: StateFlow<LiveCountdownUiState>? = null,
     isTightDisplay: Boolean,
@@ -318,21 +329,82 @@ internal fun LockPreviewCard(
     } else {
         0f
     }
-    val animatedProgress by animateFloatAsState(
-        targetValue = rawProgress,
-        animationSpec = tween(durationMillis = 450),
-        label = "prayer_window_progress_bar"
-    )
+
+    // Discord-style sweep-and-settle intro animation: sweeps 0% -> 100% and settles smoothly to live X%
+    // whenever Screen 1 opens or the active/featured prayer changes.
+    val latestTargetProgress by rememberUpdatedState(rawProgress)
+    val progressAnimatable = remember { Animatable(0f) }
+    var introSweepCompleted by remember { mutableStateOf(false) }
+    val sweepTriggerKey = remember(featuredPrayerId, prayerNameEnglish, isFeaturedPrayerActiveWindow) {
+        "${featuredPrayerId.ifEmpty { prayerNameEnglish }}|$isFeaturedPrayerActiveWindow"
+    }
+
+    LaunchedEffect(sweepTriggerKey) {
+        introSweepCompleted = false
+        progressAnimatable.snapTo(0f)
+        progressAnimatable.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing)
+        )
+        progressAnimatable.animateTo(
+            targetValue = latestTargetProgress,
+            animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing)
+        )
+        introSweepCompleted = true
+    }
+
+    LaunchedEffect(rawProgress, introSweepCompleted) {
+        if (introSweepCompleted) {
+            progressAnimatable.animateTo(
+                targetValue = rawProgress,
+                animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing)
+            )
+        }
+    }
+
+    val animatedProgress = progressAnimatable.value.coerceIn(0f, 1f)
     val displayPct = (animatedProgress * 100f).toInt().coerceIn(0, 100)
 
-    val blinkItems = remember(liveCountdown?.lockScreenBlinkItems, fallbackBlinkItems, fallbackCountdownText) {
+    val liveStageHeaderText = remember(
+        liveCountdown?.progressLeftLabelText,
+        fallbackProgressLeftLabel,
+        isFeaturedPrayerActiveWindow,
+        isIshaMissedAfterMidnight,
+        prayerNameEnglish
+    ) {
+        (liveCountdown?.progressLeftLabelText ?: fallbackProgressLeftLabel)
+            .takeIf { it.isNotBlank() }
+            ?: when {
+                isIshaMissedAfterMidnight -> "Late night Isha • Mark before Fajr"
+                isFeaturedPrayerActiveWindow -> "$prayerNameEnglish window in progress"
+                else -> "Waiting for $prayerNameEnglish to start"
+            }
+    }
+
+    val blinkItems = remember(
+        liveCountdown?.lockScreenBlinkItems,
+        fallbackBlinkItems,
+        fallbackCountdownText,
+        isFeaturedPrayerActiveWindow
+    ) {
         val candidate = liveCountdown?.lockScreenBlinkItems?.takeIf { it.isNotEmpty() }
             ?: fallbackBlinkItems.takeIf { it.isNotEmpty() }
-        candidate ?: listOf(fallbackCountdownText)
+            ?: listOf(fallbackCountdownText)
+        if (isFeaturedPrayerActiveWindow) {
+            // Waiting-only phrases ("Next prayer in...", "Prayer in...", "Starts in...") must never
+            // appear during an active unprayed prayer window.
+            candidate.filterNot { phrase ->
+                phrase.startsWith("Next prayer in", ignoreCase = true) ||
+                    phrase.startsWith("Prayer in", ignoreCase = true) ||
+                    phrase.startsWith("Starts in", ignoreCase = true)
+            }.ifEmpty { listOf(fallbackCountdownText) }
+        } else {
+            candidate
+        }
     }
 
     var blinkIndex by remember { mutableIntStateOf(0) }
-    LaunchedEffect(blinkItems.size) {
+    LaunchedEffect(blinkItems.size, sweepTriggerKey) {
         blinkIndex = 0
         if (blinkItems.size > 1) {
             while (true) {
@@ -473,14 +545,43 @@ internal fun LockPreviewCard(
                 )
             }
 
-            // Rotating Countdown + Dual-Checkpoint Progress Bar (Azan & Jamaat)
+            // Live Stage Label Header + Rotating Countdown + Dual-Checkpoint Progress Bar (Azan & Jamaat)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Live Stage Label Header directly above the countdown & checkpoint bar
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("lock_screen_stage_header"),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AutoSizeSingleLineText(
+                        text = liveStageHeaderText,
+                        style = MaterialTheme.typography.labelSmall.asMonoPrecision(),
+                        maxFontSize = if (isTightDisplay) 10.sp else 10.5.sp,
+                        minFontSize = 8.5.sp,
+                        color = if (isUrgentNow) colors.accentCoral else colors.inkSecondary,
+                        fontWeight = if (isUrgentNow) FontWeight.SemiBold else FontWeight.Normal,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "$displayPct%",
+                        style = MaterialTheme.typography.labelSmall.asMonoPrecision(),
+                        color = accentColor,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.testTag("next_event_progress_percent")
+                    )
+                }
+
+                // Rotating / Blinking Countdown Row
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(6.dp))
                         .clickable {
                             if (blinkItems.size > 1) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 blinkIndex = (blinkIndex + 1) % blinkItems.size
                             }
                             onToggleCountdownMode()
@@ -508,13 +609,26 @@ internal fun LockPreviewCard(
                             modifier = Modifier.testTag("lock_screen_countdown_above_bar")
                         )
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "$displayPct%",
-                        style = MaterialTheme.typography.labelSmall.asMonoPrecision(),
-                        color = colors.inkTertiary,
-                        modifier = Modifier.testTag("next_event_progress_percent")
-                    )
+                    if (blinkItems.size > 1) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(3.5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.testTag("lock_screen_blink_dots")
+                        ) {
+                            repeat(blinkItems.size) { dotIdx ->
+                                Box(
+                                    modifier = Modifier
+                                        .size(if (dotIdx == safeBlinkIndex) 5.5.dp else 3.5.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (dotIdx == safeBlinkIndex) accentColor
+                                            else colors.hairlineStrong
+                                        )
+                                )
+                            }
+                        }
+                    }
                 }
 
                 DualCheckpointProgressBar(
@@ -523,7 +637,8 @@ internal fun LockPreviewCard(
                     jamaahFraction = jamaahCheckpointFraction,
                     adhanLabel = adhanCheckpointLabel,
                     jamaahLabel = jamaahCheckpointLabel,
-                    activeColor = accentColor
+                    activeColor = accentColor,
+                    isActiveWindow = isFeaturedPrayerActiveWindow
                 )
             }
 
@@ -575,12 +690,34 @@ private fun DualCheckpointProgressBar(
     jamaahFraction: Float,
     adhanLabel: String,
     jamaahLabel: String,
-    activeColor: Color
+    activeColor: Color,
+    isActiveWindow: Boolean
 ) {
     val colors = NoorTheme.colors
     val adhanPos = adhanFraction.coerceIn(0.10f, 0.72f)
     val jamaahPos = jamaahFraction.coerceIn((adhanPos + 0.14f).coerceAtMost(0.88f), 0.90f)
-    val dotSize = 10.dp
+    val dotSize = 11.dp
+    val pulseContainerSize = 20.dp
+
+    val infiniteTransition = rememberInfiniteTransition(label = "checkpoint_highlight_pulse")
+    val pulseScale by infiniteTransition.animateFloat(
+        initialValue = 1.0f,
+        targetValue = 1.85f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1400, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "checkpoint_pulse_scale"
+    )
+    val pulseAlpha by infiniteTransition.animateFloat(
+        initialValue = 0.50f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1400, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "checkpoint_pulse_alpha"
+    )
 
     BoxWithConstraints(
         modifier = Modifier
@@ -588,57 +725,141 @@ private fun DualCheckpointProgressBar(
             .testTag("notification_progress_bar")
     ) {
         val barWidth = maxWidth
-        val adhanX = (barWidth * adhanPos) - (dotSize / 2)
-        val jamaahX = (barWidth * jamaahPos) - (dotSize / 2)
         val adhanPassed = progress >= adhanPos && progress > 0f
         val jamaahPassed = progress >= jamaahPos && progress > 0f
+        val isAdhanPulsing = isActiveWindow && !adhanPassed
+        val isJamaahPulsing = isActiveWindow && adhanPassed && !jamaahPassed
+        val isLiveHeadPulsing = isActiveWindow && jamaahPassed && progress > 0.02f
 
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        val adhanCenterX = barWidth * adhanPos
+        val jamaahCenterX = barWidth * jamaahPos
+        val headCenterX = barWidth * progress.coerceIn(0.02f, 0.98f)
+
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(dotSize),
+                    .height(pulseContainerSize),
                 contentAlignment = Alignment.CenterStart
             ) {
-                // Base hairline track
+                // Rounded recessed track + smooth gradient progress fill
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(colors.hairline)
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(colors.segmentedTrack)
                 ) {
                     val fillFrac = if (progress <= 0.001f) 0f else progress.coerceIn(0.02f, 1f)
                     if (fillFrac > 0f) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth(fillFrac)
-                                .height(4.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(activeColor)
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colors = listOf(
+                                            activeColor.copy(alpha = 0.72f),
+                                            activeColor
+                                        )
+                                    )
+                                )
                         )
                     }
+                }
+
+                // Pulsing halo ring on active/next checkpoint
+                if (isAdhanPulsing) {
+                    Box(
+                        modifier = Modifier
+                            .offset(
+                                x = (adhanCenterX - dotSize / 2)
+                                    .coerceIn(0.dp, (barWidth - dotSize).coerceAtLeast(0.dp))
+                            )
+                            .size(dotSize)
+                            .graphicsLayer {
+                                scaleX = pulseScale
+                                scaleY = pulseScale
+                                alpha = pulseAlpha
+                            }
+                            .clip(CircleShape)
+                            .background(colors.accentGold)
+                    )
+                }
+
+                if (isJamaahPulsing) {
+                    Box(
+                        modifier = Modifier
+                            .offset(
+                                x = (jamaahCenterX - dotSize / 2)
+                                    .coerceIn(0.dp, (barWidth - dotSize).coerceAtLeast(0.dp))
+                            )
+                            .size(dotSize)
+                            .graphicsLayer {
+                                scaleX = pulseScale
+                                scaleY = pulseScale
+                                alpha = pulseAlpha
+                            }
+                            .clip(CircleShape)
+                            .background(colors.accentEmerald)
+                    )
                 }
 
                 // Adhan / Azan Checkpoint Ring
                 Box(
                     modifier = Modifier
-                        .offset(x = adhanX.coerceIn(0.dp, (barWidth - dotSize).coerceAtLeast(0.dp)))
+                        .offset(
+                            x = (adhanCenterX - dotSize / 2)
+                                .coerceIn(0.dp, (barWidth - dotSize).coerceAtLeast(0.dp))
+                        )
                         .size(dotSize)
                         .clip(CircleShape)
                         .background(if (adhanPassed) colors.accentGold else colors.surfaceCard)
-                        .border(1.8.dp, colors.accentGold, CircleShape)
+                        .border(2.dp, colors.accentGold, CircleShape)
+                        .testTag("checkpoint_adhan_marker")
                 )
 
                 // Jama'ah / Jamaat Checkpoint Ring
                 Box(
                     modifier = Modifier
-                        .offset(x = jamaahX.coerceIn(0.dp, (barWidth - dotSize).coerceAtLeast(0.dp)))
+                        .offset(
+                            x = (jamaahCenterX - dotSize / 2)
+                                .coerceIn(0.dp, (barWidth - dotSize).coerceAtLeast(0.dp))
+                        )
                         .size(dotSize)
                         .clip(CircleShape)
                         .background(if (jamaahPassed) colors.accentEmerald else colors.surfaceCard)
-                        .border(1.8.dp, colors.accentEmerald, CircleShape)
+                        .border(2.dp, colors.accentEmerald, CircleShape)
+                        .testTag("checkpoint_jamaah_marker")
                 )
+
+                // Live leading-edge indicator pulse once past Jama'ah
+                if (isLiveHeadPulsing) {
+                    val headDotSize = 8.dp
+                    val headOffsetX = (headCenterX - headDotSize / 2)
+                        .coerceIn(0.dp, (barWidth - headDotSize).coerceAtLeast(0.dp))
+                    Box(
+                        modifier = Modifier
+                            .offset(x = headOffsetX)
+                            .size(headDotSize)
+                            .graphicsLayer {
+                                scaleX = pulseScale
+                                scaleY = pulseScale
+                                alpha = pulseAlpha
+                            }
+                            .clip(CircleShape)
+                            .background(activeColor)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .offset(x = headOffsetX)
+                            .size(headDotSize)
+                            .clip(CircleShape)
+                            .background(activeColor)
+                            .border(1.5.dp, colors.surfaceCard, CircleShape)
+                    )
+                }
             }
 
             // Checkpoint Micro-Labels beneath dots
@@ -649,11 +870,15 @@ private fun DualCheckpointProgressBar(
             ) {
                 val adhanLabelWidth = 44.dp
                 val jamaahLabelWidth = 54.dp
-                val rawAdhanLabelX = (barWidth * adhanPos) - (adhanLabelWidth / 2)
-                val rawJamaahLabelX = (barWidth * jamaahPos) - (jamaahLabelWidth / 2)
-                val clampedAdhanX = rawAdhanLabelX.coerceIn(0.dp, (barWidth - adhanLabelWidth - jamaahLabelWidth - 4.dp).coerceAtLeast(0.dp))
+                val rawAdhanLabelX = adhanCenterX - (adhanLabelWidth / 2)
+                val rawJamaahLabelX = jamaahCenterX - (jamaahLabelWidth / 2)
+                val clampedAdhanX = rawAdhanLabelX.coerceIn(
+                    0.dp,
+                    (barWidth - adhanLabelWidth - jamaahLabelWidth - 4.dp).coerceAtLeast(0.dp)
+                )
                 val clampedJamaahX = rawJamaahLabelX.coerceIn(
-                    (clampedAdhanX + adhanLabelWidth + 4.dp).coerceAtMost((barWidth - jamaahLabelWidth).coerceAtLeast(0.dp)),
+                    (clampedAdhanX + adhanLabelWidth + 4.dp)
+                        .coerceAtMost((barWidth - jamaahLabelWidth).coerceAtLeast(0.dp)),
                     (barWidth - jamaahLabelWidth).coerceAtLeast(0.dp)
                 )
 
@@ -663,7 +888,8 @@ private fun DualCheckpointProgressBar(
                         fontFamily = IbmPlexMonoFontFamily,
                         fontSize = 9.5.sp
                     ),
-                    color = if (adhanPassed) colors.accentGold else colors.inkTertiary,
+                    color = if (adhanPassed || isAdhanPulsing) colors.accentGold else colors.inkTertiary,
+                    fontWeight = if (adhanPassed || isAdhanPulsing) FontWeight.SemiBold else FontWeight.Normal,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                     softWrap = false,
@@ -678,7 +904,8 @@ private fun DualCheckpointProgressBar(
                         fontFamily = IbmPlexMonoFontFamily,
                         fontSize = 9.5.sp
                     ),
-                    color = if (jamaahPassed) colors.accentEmerald else colors.inkTertiary,
+                    color = if (jamaahPassed || isJamaahPulsing) colors.accentEmerald else colors.inkTertiary,
+                    fontWeight = if (jamaahPassed || isJamaahPulsing) FontWeight.SemiBold else FontWeight.Normal,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                     softWrap = false,

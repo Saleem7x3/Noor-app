@@ -22,6 +22,7 @@ import com.creationers.noorprayer.domain.PrayerEventType
 import com.creationers.noorprayer.domain.PrayerWindowSchedule
 import com.creationers.noorprayer.notification.PrayerNotificationHelper
 import com.creationers.noorprayer.ui.feature.alerts.NotificationLockScreenContent
+import com.creationers.noorprayer.ui.feature.home.HomeHeroSection
 import com.creationers.noorprayer.ui.feature.settings.ArchitectureBlueprintScreenContent
 import com.creationers.noorprayer.ui.theme.MyApplicationTheme
 import com.creationers.noorprayer.viewmodel.PrayerDashboardUiState
@@ -374,6 +375,7 @@ class NextPrayerEventNotificationTest {
         )
         val activeNotif = PrayerNotificationHelper.buildNextEventNotification(context, activeSnapshot)
         assertEquals(Notification.CATEGORY_REMINDER, activeNotif.category)
+        assertEquals(PrayerNotificationHelper.COLOR_ACCENT_EMERALD, activeNotif.color)
         assertEquals(65, activeNotif.extras.getInt(Notification.EXTRA_PROGRESS))
         assertEquals(100, activeNotif.extras.getInt(Notification.EXTRA_PROGRESS_MAX))
         assertTrue(activeNotif.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
@@ -394,7 +396,7 @@ class NextPrayerEventNotificationTest {
         assertFalse(elapsedNotif.extras.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN))
         assertEquals(elapsedSnapshot.segmentStartEpochMs, elapsedNotif.`when`)
 
-        // Waiting for next PST (no active unprayed prayer) -> 2 actions (Snooze 5m, Dismiss)
+        // Waiting for next PST (no active unprayed prayer) -> Gold accent & 2 actions (Snooze 5m, Dismiss)
         val upcomingSnapshot = activeSnapshot.copy(
             eventType = PrayerEventType.PST,
             eventLabel = "Starts",
@@ -403,9 +405,20 @@ class NextPrayerEventNotificationTest {
             activeUnprayedDateIso = null
         )
         val upcomingNotif = PrayerNotificationHelper.buildNextEventNotification(context, upcomingSnapshot)
+        assertEquals(PrayerNotificationHelper.COLOR_ACCENT_GOLD, upcomingNotif.color)
         assertEquals(2, upcomingNotif.actions?.size)
         assertEquals("Snooze 5m", upcomingNotif.actions[0].title.toString())
         assertEquals("Dismiss", upcomingNotif.actions[1].title.toString())
+
+        // Urgent PET (<= 15m remaining) -> Coral accent color on notification progress bar
+        val urgentPetSnapshot = activeSnapshot.copy(
+            eventType = PrayerEventType.PET,
+            eventLabel = "Ends",
+            progressPercent = 90,
+            remainingSeconds = 600
+        )
+        val urgentPetNotif = PrayerNotificationHelper.buildNextEventNotification(context, urgentPetSnapshot)
+        assertEquals(PrayerNotificationHelper.COLOR_ACCENT_CORAL, urgentPetNotif.color)
     }
 
     @Test
@@ -571,6 +584,15 @@ class NextPrayerEventNotificationTest {
             .performScrollTo()
             .assertIsDisplayed()
             .assertTextContains("Asr")
+        composeTestRule.onNodeWithTag("lock_screen_stage_header")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag("checkpoint_adhan_marker")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag("checkpoint_jamaah_marker")
+            .performScrollTo()
+            .assertIsDisplayed()
         composeTestRule.onNodeWithTag("notification_mark_as_prayed_button")
             .performScrollTo()
             .assertIsDisplayed()
@@ -584,5 +606,123 @@ class NextPrayerEventNotificationTest {
 
         assertTrue(markedPrayed)
         assertTrue(snoozed)
+    }
+
+    @Test
+    fun `screen 2 hero shows loading progress bar with labels and blinks only while waiting for next prayer`() {
+        val asrPrayer = PrayerItemUiModel(
+            id = "ASR",
+            nameEnglish = "Asr",
+            nameArabic = "العصر",
+            pstMinutes = 15 * 60 + 30,
+            adhanOffsetMinutes = 10,
+            jamaahOffsetMinutes = 15,
+            isPrayed = false,
+            isInJamaah = false,
+            canMarkPrayed = false,
+            isCurrent = false,
+            isNext = true,
+            endMinutes = 18 * 60 + 15,
+            displayEndMinutes = 18 * 60 + 15
+        )
+        val waitingState = PrayerDashboardUiState(
+            featuredPrayer = asrPrayer,
+            isFeaturedPrayerActiveWindow = false,
+            isIshaMissedAfterMidnight = false,
+            heroCountdownSubtitleText = "Next prayer in 42m 10s",
+            heroCountdownBlinkItems = listOf(
+                "Next prayer in 42m 10s",
+                "Next Adhan in 52m 10s",
+                "Next Jama'ah in 1h 07m 10s"
+            ),
+            progressLeftLabelText = "42m 10s remaining until Asr",
+            progressRightLabelText = "48% loaded"
+        )
+
+        composeTestRule.setContent {
+            MyApplicationTheme(darkTheme = false) {
+                HomeHeroSection(
+                    uiState = waitingState,
+                    featuredPrayer = asrPrayer,
+                    featuredAdhan = "03:40 PM",
+                    featuredJamaah = "03:55 PM",
+                    featuredEnd = "06:15 PM",
+                    fallbackHeroProgressFraction = 0.48f,
+                    isTightDisplay = false,
+                    onEditJamaahClicked = {},
+                    onRequestMarkLateIsha = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("hero_progress_loading_bar").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("hero_progress_time_left_label")
+            .assertIsDisplayed()
+            .assertTextContains("42m 10s remaining until Asr")
+        composeTestRule.onNodeWithTag("hero_progress_percent_label")
+            .assertIsDisplayed()
+            .assertTextContains("48% loaded")
+        composeTestRule.onNodeWithTag("hero_countdown_blink_dots", useUnmergedTree = true)
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun `screen 2 hero disables blinking countdown during active unprayed prayer window`() {
+        val asrActive = PrayerItemUiModel(
+            id = "ASR",
+            nameEnglish = "Asr",
+            nameArabic = "العصر",
+            pstMinutes = 15 * 60 + 30,
+            adhanOffsetMinutes = 10,
+            jamaahOffsetMinutes = 15,
+            isPrayed = false,
+            isInJamaah = false,
+            canMarkPrayed = true,
+            isCurrent = true,
+            isNext = false,
+            endMinutes = 18 * 60 + 15,
+            displayEndMinutes = 18 * 60 + 15
+        )
+        val activeState = PrayerDashboardUiState(
+            featuredPrayer = asrActive,
+            isFeaturedPrayerActiveWindow = true,
+            isIshaMissedAfterMidnight = false,
+            heroCountdownSubtitleText = "Jama'ah in 12m 05s",
+            // Even if blink items were supplied, Screen 2 must NOT blink during an active prayer window
+            heroCountdownBlinkItems = listOf("Next prayer in 12m", "Next Adhan in 15m"),
+            progressLeftLabelText = "12m 05s remaining before Jama'ah",
+            progressRightLabelText = "34% elapsed"
+        )
+
+        composeTestRule.setContent {
+            MyApplicationTheme(darkTheme = false) {
+                HomeHeroSection(
+                    uiState = activeState,
+                    featuredPrayer = asrActive,
+                    featuredAdhan = "03:40 PM",
+                    featuredJamaah = "03:55 PM",
+                    featuredEnd = "06:15 PM",
+                    fallbackHeroProgressFraction = 0.34f,
+                    isTightDisplay = false,
+                    onEditJamaahClicked = {},
+                    onRequestMarkLateIsha = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("hero_progress_loading_bar").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("hero_progress_time_left_label")
+            .assertIsDisplayed()
+            .assertTextContains("12m 05s remaining before Jama'ah")
+        composeTestRule.onNodeWithTag("hero_progress_percent_label")
+            .assertIsDisplayed()
+            .assertTextContains("34% elapsed")
+        composeTestRule.onNodeWithTag("hero_countdown_blink_dots", useUnmergedTree = true)
+            .assertDoesNotExist()
+        composeTestRule.onNodeWithTag("hero_countdown_status_text")
+            .assertIsDisplayed()
+            .assertTextContains("Jama'ah in 12m 05s")
     }
 }

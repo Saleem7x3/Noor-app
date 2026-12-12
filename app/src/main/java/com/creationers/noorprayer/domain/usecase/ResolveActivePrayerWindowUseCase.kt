@@ -875,12 +875,6 @@ class ResolveActivePrayerWindowUseCase {
             }
         }
 
-        val heroProgressFraction = if (context.isFeaturedPrayerActiveWindow) {
-            progressFraction.coerceIn(0.03f, 1f)
-        } else {
-            0f
-        }
-
         val nextEvent = context.nextPrayerEvent
         val lockPreviewCountdown: String
         val lockPreviewFrac: Float
@@ -900,6 +894,17 @@ class ResolveActivePrayerWindowUseCase {
             lockPreviewCountdown = heroCountdownSubtitleText
         }
 
+        val heroProgressFraction = when {
+            context.isFeaturedPrayerActiveWindow -> progressFraction.coerceIn(0.03f, 1f)
+            !context.isIshaMissedAfterMidnight && nextEvent != null -> lockPreviewFrac.coerceIn(0f, 1f)
+            else -> 0f
+        }
+        val resolvedProgressRightLabel = when {
+            context.isFeaturedPrayerActiveWindow -> progressRightLabel
+            !context.isIshaMissedAfterMidnight && nextEvent != null -> "$lockPreviewPct% loaded"
+            else -> progressRightLabel
+        }
+
         return LiveCountdownUiState(
             currentTimeFormatted = currentTimeFormatted,
             currentClockSeconds = currentClockSeconds,
@@ -913,7 +918,7 @@ class ResolveActivePrayerWindowUseCase {
             jamaahStatusBadgeText = jamaahBadgeText,
             primaryRightTimerText = primaryRightTimer,
             progressLeftLabelText = progressLeftLabel,
-            progressRightLabelText = progressRightLabel,
+            progressRightLabelText = resolvedProgressRightLabel,
             elapsedSinceJamaahFormatted = elapsedJamaahFormatted,
             minutesElapsedSinceJamaah = elapsedSinceJamaahMin,
             minutesRemainingUntilPrayerEnds = remainingUntilEndMin,

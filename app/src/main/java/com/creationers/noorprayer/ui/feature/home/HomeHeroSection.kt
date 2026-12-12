@@ -1,6 +1,13 @@
 package com.creationers.noorprayer.ui.feature.home
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -8,6 +15,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,6 +24,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -39,6 +48,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -179,6 +191,10 @@ private fun PrayerHeroInnerContent(
     val heroBlinkItems = liveCountdown?.heroCountdownBlinkItems ?: uiState.heroCountdownBlinkItems
     val heroSubtitleText = liveCountdown?.heroCountdownSubtitleText ?: uiState.heroCountdownSubtitleText
     val heroProgressFraction = liveCountdown?.heroProgressFraction ?: fallbackHeroProgressFraction
+    val progressLeftLabel = (liveCountdown?.progressLeftLabelText ?: uiState.progressLeftLabelText)
+        .ifBlank { heroSubtitleText }
+    val progressRightLabel = (liveCountdown?.progressRightLabelText ?: uiState.progressRightLabelText)
+        .ifBlank { "${(heroProgressFraction.coerceIn(0f, 1f) * 100f).toInt()}%" }
     val heroLeftLabel = liveCountdown?.heroLeftTimeLabel ?: uiState.heroLeftTimeLabel
     val heroLeftValue = liveCountdown?.heroLeftTimeValue ?: uiState.heroLeftTimeValue
 
@@ -266,7 +282,10 @@ private fun PrayerHeroInnerContent(
                 )
             }
 
-            val shouldCycleHeroCountdown = heroBlinkItems.size > 1
+            // Screen 2 blinking countdown ONLY runs while waiting for the next prayer
+            // (e.g., after marking current prayer prayed or in the gap before the next starts).
+            val isWaitingForNextPrayer = !uiState.isFeaturedPrayerActiveWindow && !uiState.isIshaMissedAfterMidnight
+            val shouldCycleHeroCountdown = isWaitingForNextPrayer && heroBlinkItems.size > 1
             var heroBlinkIndex by remember { mutableIntStateOf(0) }
             val haptics = LocalHapticFeedback.current
 
@@ -360,28 +379,15 @@ private fun PrayerHeroInnerContent(
             }
         }
 
-        // Ultra-thin 2dp edge-to-edge window hairline progress bar
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(2.dp)
-                .background(colors.hairline)
-        ) {
-            if (heroProgressFraction > 0f) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .fillMaxWidth(heroProgressFraction)
-                        .background(
-                            if (isUrgentWindow || uiState.isIshaMissedAfterMidnight) {
-                                colors.accentCoral
-                            } else {
-                                colors.accentGold
-                            }
-                        )
-                )
-            }
-        }
+        // Screen 2 Progress Loading Bar with live time-left & percentage labels
+        HomeHeroProgressLoadingBar(
+            progressFraction = heroProgressFraction,
+            timeLeftLabel = progressLeftLabel,
+            percentLabel = progressRightLabel,
+            isActiveWindow = uiState.isFeaturedPrayerActiveWindow,
+            isUrgent = isUrgentWindow || uiState.isIshaMissedAfterMidnight,
+            isTightDisplay = isTightDisplay
+        )
 
         // Borderless 3-column Horological Schedule Strip
         Row(
@@ -519,3 +525,117 @@ private fun PrayerHeroInnerContent(
         }
     }
 }
+
+@Composable
+private fun HomeHeroProgressLoadingBar(
+    progressFraction: Float,
+    timeLeftLabel: String,
+    percentLabel: String,
+    isActiveWindow: Boolean,
+    isUrgent: Boolean,
+    isTightDisplay: Boolean
+) {
+    val colors = NoorTheme.colors
+    val targetFraction = progressFraction.coerceIn(0f, 1f)
+    val animatedProgress by animateFloatAsState(
+        targetValue = targetFraction,
+        animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing),
+        label = "home_hero_loading_progress"
+    )
+
+    val barColor = when {
+        isUrgent -> colors.accentCoral
+        isActiveWindow -> colors.accentEmerald
+        else -> colors.accentGold
+    }
+
+    val infiniteTransition = rememberInfiniteTransition(label = "home_hero_loading_sheen")
+    val sheenOffset by infiniteTransition.animateFloat(
+        initialValue = -0.35f,
+        targetValue = 1.35f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "home_hero_sheen_offset"
+    )
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AutoSizeSingleLineText(
+                text = timeLeftLabel,
+                style = MaterialTheme.typography.labelSmall.withTabularDigits(),
+                maxFontSize = if (isTightDisplay) 10.sp else 11.sp,
+                minFontSize = 8.5.sp,
+                color = if (isUrgent) colors.accentCoral else colors.inkSecondary,
+                fontWeight = if (isUrgent) FontWeight.SemiBold else FontWeight.Normal,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("hero_progress_time_left_label")
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = percentLabel,
+                style = MaterialTheme.typography.labelSmall.asMonoPrecision(),
+                fontSize = if (isTightDisplay) 10.sp else 10.5.sp,
+                color = barColor,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.testTag("hero_progress_percent_label")
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(colors.segmentedTrack)
+                .testTag("hero_progress_loading_bar")
+        ) {
+            val fillFrac = if (animatedProgress <= 0.001f) 0f else animatedProgress.coerceIn(0.02f, 1f)
+            if (fillFrac > 0f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(fillFrac)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(
+                                    barColor.copy(alpha = 0.72f),
+                                    barColor
+                                )
+                            )
+                        )
+                ) {
+                    // Subtle animated loading sheen along the filled progress segment
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val sheenWidth = (size.width * 0.35f).coerceAtLeast(18.dp.toPx())
+                        val centerX = size.width * sheenOffset
+                        drawRect(
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = if (colors.isDark) 0.24f else 0.36f),
+                                    Color.Transparent
+                                ),
+                                start = Offset(centerX - sheenWidth / 2f, 0f),
+                                end = Offset(centerX + sheenWidth / 2f, 0f)
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+

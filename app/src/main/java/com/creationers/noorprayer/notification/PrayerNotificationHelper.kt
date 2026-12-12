@@ -13,6 +13,7 @@ import android.media.Ringtone
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
+import androidx.annotation.ColorInt
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -22,6 +23,7 @@ import com.creationers.noorprayer.domain.AppUpdateInfo
 import com.creationers.noorprayer.domain.IslamicTerminologyResolver
 import com.creationers.noorprayer.domain.IslamicTerms
 import com.creationers.noorprayer.domain.NextPrayerEventSnapshot
+import com.creationers.noorprayer.domain.PrayerEventType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -59,6 +61,36 @@ object PrayerNotificationHelper {
     const val EVENT_SOUND_CUSTOM = "CUSTOM"
 
     const val EXTRA_OPEN_APP_UPDATE = "com.creationers.noorprayer.EXTRA_OPEN_APP_UPDATE"
+
+    // Semantic accent colors applied to Android's native notification loading bar & icon badge
+    @ColorInt
+    const val COLOR_ACCENT_GOLD: Int = 0xFFC59B27.toInt()
+    @ColorInt
+    const val COLOR_ACCENT_EMERALD: Int = 0xFF1B8A5A.toInt()
+    @ColorInt
+    const val COLOR_ACCENT_CORAL: Int = 0xFFD9483B.toInt()
+
+    /**
+     * Resolves the stage-aware notification progress bar & badge accent color:
+     * - Upcoming / Waiting (PST): Warm Noor Gold
+     * - Active Prayer Window (Adhan / Jama'ah / normal PET): Calm Emerald
+     * - Urgent End-of-Window (PET <= 15m left or >= 85% elapsed): Urgent Coral
+     */
+    @ColorInt
+    fun resolveNotificationAccentColor(snapshot: NextPrayerEventSnapshot): Int {
+        return when (snapshot.eventType) {
+            PrayerEventType.PST -> COLOR_ACCENT_GOLD
+            PrayerEventType.ADHAN,
+            PrayerEventType.JAMAAH -> COLOR_ACCENT_EMERALD
+            PrayerEventType.PET -> {
+                if (snapshot.remainingSeconds <= 15 * 60 || snapshot.progressPercent >= 85) {
+                    COLOR_ACCENT_CORAL
+                } else {
+                    COLOR_ACCENT_EMERALD
+                }
+            }
+        }
+    }
 
     private val previewScope: CoroutineScope by lazy {
         CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -338,8 +370,11 @@ object PrayerNotificationHelper {
             snapshot.segmentStartEpochMs.coerceAtMost(nowEpochMs)
         }
 
+        val notificationAccentColor = resolveNotificationAccentColor(snapshot)
+
         val builder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_stat_noor_prayer)
+            .setColor(notificationAccentColor)
             .setContentTitle(snapshot.titleText)
             .setContentText(bodyText)
             .setSubText(subText)
@@ -492,6 +527,7 @@ object PrayerNotificationHelper {
 
         val notification = NotificationCompat.Builder(appCtx, TEST_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_noor_prayer)
+            .setColor(COLOR_ACCENT_GOLD)
             .setContentTitle("Noor Prayer · Test Notification")
             .setContentText(bodyText)
             .setStyle(NotificationCompat.BigTextStyle().bigText(bodyText))
@@ -537,6 +573,7 @@ object PrayerNotificationHelper {
 
         val notification = NotificationCompat.Builder(context, APP_UPDATES_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_noor_prayer)
+            .setColor(COLOR_ACCENT_GOLD)
             .setContentTitle("Noor Prayer ${updateInfo.latestVersionTag} available")
             .setContentText(updateInfo.releaseNotes)
             .setStyle(NotificationCompat.BigTextStyle().bigText(updateInfo.releaseNotes))
