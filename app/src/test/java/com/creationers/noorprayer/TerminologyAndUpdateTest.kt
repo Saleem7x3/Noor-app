@@ -20,7 +20,7 @@ import com.creationers.noorprayer.domain.IslamicTerms
 import com.creationers.noorprayer.domain.PrayerIconSlot
 import com.creationers.noorprayer.domain.TerminologyMode
 import com.creationers.noorprayer.domain.UpdateCheckUiState
-import com.creationers.noorprayer.ui.screens.ArchitectureBlueprintScreenContent
+import com.creationers.noorprayer.ui.feature.settings.ArchitectureBlueprintScreenContent
 import com.creationers.noorprayer.ui.theme.MyApplicationTheme
 import com.creationers.noorprayer.viewmodel.PrayerDashboardUiState
 import com.creationers.noorprayer.viewmodel.PrayerHabitViewModel

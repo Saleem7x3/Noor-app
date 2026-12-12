@@ -19,7 +19,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -488,7 +487,7 @@ private fun AngleStepperControls(
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = Icons.Rounded.Remove,
+                imageVector = NoorIcons.Remove,
                 contentDescription = "Decrease value",
                 tint = colors.inkPrimary,
                 modifier = Modifier.size(16.dp)

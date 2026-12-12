@@ -34,8 +34,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.GridView
+import com.creationers.noorprayer.ui.components.NoorIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -71,6 +70,9 @@ import com.creationers.noorprayer.ui.components.BottomSquircleAlertIsland
 import com.creationers.noorprayer.ui.components.BottomSquircleAlertState
 import com.creationers.noorprayer.ui.components.SwissInsetGroup
 import com.creationers.noorprayer.ui.components.appleSpringClickable
+import com.creationers.noorprayer.ui.feature.alerts.NotificationLockScreenContent
+import com.creationers.noorprayer.ui.feature.home.PrayerHomeScreenContent
+import com.creationers.noorprayer.ui.feature.settings.ArchitectureBlueprintScreenContent
 import com.creationers.noorprayer.ui.theme.AppThemeMode
 import com.creationers.noorprayer.ui.theme.DisplayScaleMode
 import com.creationers.noorprayer.ui.theme.HeroCardStyle
@@ -846,7 +848,7 @@ private fun ShowcaseDeviceFrame(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.GridView,
+                        imageVector = NoorIcons.GridView,
                         contentDescription = "Focus screen $screenNumber",
                         tint = colors.inkSecondary,
                         modifier = Modifier.size(13.dp)

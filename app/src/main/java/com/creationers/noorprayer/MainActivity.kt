@@ -32,11 +32,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -80,9 +77,10 @@ import com.creationers.noorprayer.domain.PrayerIconSlot
 import com.creationers.noorprayer.notification.ExactPrayerAlarmScheduler
 import com.creationers.noorprayer.notification.PrayerNotificationHelper
 import com.creationers.noorprayer.ui.components.AppleHairlineDivider
+import com.creationers.noorprayer.ui.components.NoorIcons
 import com.creationers.noorprayer.ui.components.NoorLaunchOverlay
+import com.creationers.noorprayer.ui.feature.onboarding.OnboardingScreenContent
 import com.creationers.noorprayer.ui.screens.NoorPrayerAppRoot
-import com.creationers.noorprayer.ui.screens.OnboardingScreenContent
 import com.creationers.noorprayer.ui.theme.AppThemeMode
 import com.creationers.noorprayer.ui.theme.MyApplicationTheme
 import com.creationers.noorprayer.ui.theme.NoorTheme
@@ -434,7 +432,7 @@ private fun AppUpdateRecommendationDialog(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.SystemUpdate,
+                        imageVector = NoorIcons.SystemUpdate,
                         contentDescription = null,
                         tint = colors.accentGold,
                         modifier = Modifier.size(20.dp)
@@ -494,7 +492,7 @@ private fun AppUpdateRecommendationDialog(
                                 .testTag("update_dialog_download_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Download,
+                                imageVector = NoorIcons.Download,
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp)
                             )
@@ -701,7 +699,7 @@ private fun AppUpdateRecommendationDialog(
                                         .height(42.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                        imageVector = NoorIcons.OpenInNew,
                                         contentDescription = null,
                                         tint = colors.inkPrimary,
                                         modifier = Modifier.size(15.dp)
@@ -742,7 +740,7 @@ private fun AppUpdateRecommendationDialog(
                                     .testTag("update_dialog_open_release_fallback_button")
                             ) {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                    imageVector = NoorIcons.OpenInNew,
                                     contentDescription = null,
                                     modifier = Modifier.size(16.dp)
                                 )

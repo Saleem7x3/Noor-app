@@ -1,5 +1,6 @@
 package com.creationers.noorprayer.domain
 
+import androidx.compose.runtime.Immutable
 import java.util.Locale
 import java.util.TimeZone
 
@@ -24,6 +25,7 @@ enum class TerminologyMode(val displayName: String) {
 /**
  * Immutable regional Islamic vocabulary set used across screens, dialogs, and notifications.
  */
+@Immutable
 data class IslamicTerms(
     val adhan: String = "Adhan",
     val jamaah: String = "Jama'ah",

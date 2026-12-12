@@ -20,8 +20,8 @@ import com.creationers.noorprayer.domain.NextPrayerEventSnapshot
 import com.creationers.noorprayer.domain.PrayerEventType
 import com.creationers.noorprayer.domain.PrayerWindowSchedule
 import com.creationers.noorprayer.notification.PrayerNotificationHelper
-import com.creationers.noorprayer.ui.screens.ArchitectureBlueprintScreenContent
-import com.creationers.noorprayer.ui.screens.NotificationLockScreenContent
+import com.creationers.noorprayer.ui.feature.alerts.NotificationLockScreenContent
+import com.creationers.noorprayer.ui.feature.settings.ArchitectureBlueprintScreenContent
 import com.creationers.noorprayer.ui.theme.MyApplicationTheme
 import com.creationers.noorprayer.viewmodel.PrayerDashboardUiState
 import org.junit.Assert.assertEquals

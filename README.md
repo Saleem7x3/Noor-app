@@ -61,8 +61,8 @@
 - **Qaza Make-Up Backlog**: Tracks auto-detected missed prayers and manual make-up completions, surfaced in both Analytics and the persistent bottom alert squircle.
 - **Daily Athkaar**: Unified Morning, Evening, and Bedtime Athkaar trackers with tactile step counters and completion haptics.
 
-### Worldwide Location & GPS
-- Searchable built-in world cities database, live place search, custom latitude/longitude entry, and one-tap Fused Location GPS resolution with automatic Android Location Settings redirection when GPS is disabled.
+### Worldwide Location & GPS (100% FOSS)
+- Searchable built-in world cities database, live OpenStreetMap Nominatim place search, custom latitude/longitude entry, and one-tap native Android `LocationManager` GPS resolution (`FUSED_PROVIDER` on API 31+, `GPS_PROVIDER` + `NETWORK_PROVIDER` on API 24–30) with zero proprietary Google Play Services dependencies and automatic Android Location Settings redirection when GPS is disabled.
 
 ---
 
@@ -91,8 +91,8 @@ MainActivity (com.creationers.noorprayer · Edge-to-Edge · 11 Launcher Aliases)
 - **UI**: Jetpack Compose, Material 3, Edge-to-Edge WindowInsets
 - **State & Concurrency**: MVVM, `ViewModel`, Kotlin Coroutines, `StateFlow`
 - **Persistence**: Room (SQLite via KSP) + Jetpack DataStore Preferences
-- **Location**: Google Play Services Fused Location Provider
-- **Release Hardening**: R8 minification, resource shrinking, PNG crunching, explicit ProGuard keep rules
+- **Location**: 100% FOSS native Android `LocationManager` (`DeviceLocationProvider` / `AndroidLocationManagerProvider`) — zero Google Play Services dependencies (F-Droid ready)
+- **Release Hardening**: R8 minification, resource shrinking, PNG crunching, lightweight local vector icons, explicit ProGuard keep rules
 - **Testing**: JUnit 4, Robolectric, Compose UI Test
 
 ---

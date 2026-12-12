@@ -1,6 +1,7 @@
 package com.creationers.noorprayer.data
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -24,6 +25,7 @@ private val Context.prayerAlarmDataStore: DataStore<Preferences> by preferencesD
     name = "noor_prayer_alarm_state"
 )
 
+@Immutable
 data class AlarmLoopRuntimeState(
     val activeNagPrayerId: String? = null,
     val activeNagDateIso: String? = null,

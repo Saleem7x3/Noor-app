@@ -45,8 +45,7 @@
 -keep class com.creationers.noorprayer.data.PrayerItemUiModel { *; }
 
 # ==============================================================================
-# 5. Kotlin Metadata, Coroutines & Play Services Location
+# 5. Kotlin Metadata & Coroutines (100% FOSS Build)
 # ==============================================================================
 -keep class kotlin.Metadata { *; }
 -dontwarn kotlinx.coroutines.debug.**
--dontwarn com.google.android.gms.**

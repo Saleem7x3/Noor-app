@@ -1,11 +1,13 @@
 package com.creationers.noorprayer.domain
 
+import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
+@Immutable
 data class AppUpdateInfo(
     val latestVersionTag: String,
     val releaseTitle: String,
@@ -29,12 +31,19 @@ sealed class AppUpdateCheckResult {
     data class Error(val message: String) : AppUpdateCheckResult()
 }
 
+@Immutable
 sealed class UpdateCheckUiState {
+    @Immutable
     data object Idle : UpdateCheckUiState()
+    @Immutable
     data object Checking : UpdateCheckUiState()
+    @Immutable
     data class UpToDate(val latestTag: String) : UpdateCheckUiState()
+    @Immutable
     data object NoReleasesPublished : UpdateCheckUiState()
+    @Immutable
     data class UpdateAvailable(val info: AppUpdateInfo) : UpdateCheckUiState()
+    @Immutable
     data class Error(val message: String) : UpdateCheckUiState()
 }
 

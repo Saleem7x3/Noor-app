@@ -5,11 +5,15 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import androidx.compose.runtime.Immutable
 import java.util.Locale
 
+@Immutable
 sealed class AppUpdateDownloadState {
+    @Immutable
     data object Idle : AppUpdateDownloadState()
 
+    @Immutable
     data class Downloading(
         val downloadId: Long,
         val fileName: String,
@@ -18,12 +22,14 @@ sealed class AppUpdateDownloadState {
         val totalBytes: Long
     ) : AppUpdateDownloadState()
 
+    @Immutable
     data class Completed(
         val downloadId: Long,
         val fileName: String,
         val savedLocationLabel: String
     ) : AppUpdateDownloadState()
 
+    @Immutable
     data class Failed(
         val reason: String,
         val fallbackUrl: String

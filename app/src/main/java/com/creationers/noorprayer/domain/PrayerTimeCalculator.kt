@@ -1,5 +1,6 @@
 package com.creationers.noorprayer.domain
 
+import androidx.compose.runtime.Immutable
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
@@ -15,6 +16,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.tan
 
+@Immutable
 data class CityLocation(
     val id: String,
     val name: String,
@@ -25,6 +27,7 @@ data class CityLocation(
     val isGpsSimulated: Boolean = false
 )
 
+@Immutable
 data class CalculatedPrayerTimes(
     val fajrMinutes: Int,
     val sunriseMinutes: Int,
@@ -186,6 +189,7 @@ enum class CalculationMethod(
     }
 }
 
+@Immutable
 data class PrayerCalculationConfig(
     val method: CalculationMethod = CalculationMethod.MWL,
     val asrMadhab: AsrMadhab = AsrMadhab.STANDARD,

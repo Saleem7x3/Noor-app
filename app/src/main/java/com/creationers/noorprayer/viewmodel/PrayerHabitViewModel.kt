@@ -1,5 +1,6 @@
 package com.creationers.noorprayer.viewmodel
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -91,6 +92,7 @@ enum class OnboardingCatchUpChoice {
     MISSED
 }
 
+@Immutable
 data class PrayerDashboardUiState(
     val displayMode: AppDisplayMode = AppDisplayMode.INTERACTIVE_SINGLE_SCREEN,
     val activeTab: ActiveTab = ActiveTab.HOME_PRAYERS,

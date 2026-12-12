@@ -38,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -196,7 +197,9 @@ fun AnalyticsScreenContent(
 
                     AppleHairlineDivider()
 
-                    val hasIgnoredPriorCells = uiState.weeklyGrid.any { it.isIgnoredPriorDay }
+                    val hasIgnoredPriorCells = remember(uiState.weeklyGrid) {
+                        uiState.weeklyGrid.any { it.isIgnoredPriorDay }
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = if (hasIgnoredPriorCells) Arrangement.SpaceBetween else Arrangement.End,
@@ -232,7 +235,7 @@ fun AnalyticsScreenContent(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                listOf(0.15f, 0.45f, 0.75f, 1.0f).forEach { level ->
+                                CONTRIBUTION_LEGEND_LEVELS.forEach { level ->
                                     Box(
                                         modifier = Modifier
                                             .size(9.dp)
@@ -259,14 +262,16 @@ fun AnalyticsScreenContent(
 
             SwissInsetGroup {
                 uiState.athkaarList.forEachIndexed { index, habit ->
-                    SwissAthkaarRowItem(
-                        habit = habit,
-                        onStepCounter = { onStepAthkaar(habit) },
-                        onToggleComplete = { onToggleAthkaarComplete(habit) },
-                        isCompact = isCompactShowcase
-                    )
-                    if (index < uiState.athkaarList.lastIndex) {
-                        AppleHairlineDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                    key(habit.id) {
+                        SwissAthkaarRowItem(
+                            habit = habit,
+                            onStepCounter = { onStepAthkaar(habit) },
+                            onToggleComplete = { onToggleAthkaarComplete(habit) },
+                            isCompact = isCompactShowcase
+                        )
+                        if (index < uiState.athkaarList.lastIndex) {
+                            AppleHairlineDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                        }
                     }
                 }
             }
@@ -376,15 +381,17 @@ private fun QazaBacklogInsetGroup(
                     color = colors.inkPrimary,
                     fontWeight = FontWeight.Medium
                 )
-                val subtitleText = when {
-                    pendingQazaPrayerNames.isNotEmpty() ->
-                        "Today: ${pendingQazaPrayerNames.joinToString(", ")}"
-                    autoDetectedQazaCount > 0 ->
-                        "$autoDetectedQazaCount auto-detected + manual backlog"
-                    hasPending ->
-                        "Historical missed prayers queued for make-up"
-                    else ->
-                        "Alhamdulillah — all prayers accounted for"
+                val subtitleText = remember(pendingQazaPrayerNames, autoDetectedQazaCount, hasPending) {
+                    when {
+                        pendingQazaPrayerNames.isNotEmpty() ->
+                            "Today: ${pendingQazaPrayerNames.joinToString(", ")}"
+                        autoDetectedQazaCount > 0 ->
+                            "$autoDetectedQazaCount auto-detected + manual backlog"
+                        hasPending ->
+                            "Historical missed prayers queued for make-up"
+                        else ->
+                            "Alhamdulillah — all prayers accounted for"
+                    }
                 }
                 Text(
                     text = subtitleText,
@@ -529,6 +536,7 @@ private fun HistoricalDayEditorSheetContent(
         // Hairline-divided list (no nested cards inside modal sheet)
         Column(modifier = Modifier.fillMaxWidth()) {
             cell.prayerStatuses.forEachIndexed { idx, item ->
+                key(item.prayerId) {
                 val isLockedUpcoming = cell.isToday && !item.canMarkPrayed && !item.isPrayed
                 val isJamaah = item.isPrayed && item.isInJamaah && item.completionStatus == PrayerCompletionStatus.PRAYED_ON_TIME
                 val isIndividual = item.isPrayed && !item.isInJamaah && item.completionStatus == PrayerCompletionStatus.PRAYED_ON_TIME
@@ -659,6 +667,7 @@ private fun HistoricalDayEditorSheetContent(
                 if (idx < cell.prayerStatuses.lastIndex) {
                     AppleHairlineDivider()
                 }
+                }
             }
         }
     }
@@ -698,15 +707,14 @@ private fun GitHubStyleContributionGrid(
     onDayCellClick: (DayContributionCell) -> Unit
 ) {
     val colors = NoorTheme.colors
-    val weeks = cells.chunked(7)
-    val dayLabels = listOf("S", "M", "T", "W", "T", "F", "S")
+    val weeks = remember(cells) { cells.chunked(7) }
 
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            dayLabels.forEach { d ->
+            WEEKDAY_INITIALS.forEach { d ->
                 Box(
                     modifier = Modifier.weight(1f),
                     contentAlignment = Alignment.Center
@@ -720,55 +728,62 @@ private fun GitHubStyleContributionGrid(
             }
         }
 
-        weeks.forEach { weekRow ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                weekRow.forEach { cell ->
-                    val isMutedPrior = cell.isIgnoredPriorDay
-                    val bgColor = if (isMutedPrior) {
-                        colors.canvas
-                    } else {
-                        contributionCellColor(cell.totalScore, colors)
-                    }
-                    val isStrongFill = !isMutedPrior && cell.totalScore >= 0.65f
-                    val textColor = when {
-                        isMutedPrior -> colors.inkTertiary.copy(alpha = 0.42f)
-                        cell.totalScore >= 0.88f -> colors.onAccentGold
-                        cell.totalScore >= 0.65f -> colors.onAccentEmerald
-                        else -> colors.inkSecondary
-                    }
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(24.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(bgColor)
-                            .then(
-                                when {
-                                    cell.isToday -> Modifier.border(1.25.dp, colors.inkPrimary, RoundedCornerShape(4.dp))
-                                    isMutedPrior -> Modifier.border(0.6.dp, colors.hairline, RoundedCornerShape(4.dp))
-                                    else -> Modifier
-                                }
-                            )
-                            .clickable { onDayCellClick(cell) }
-                            .testTag("grid_day_cell_${cell.dateIso}"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = if (isMutedPrior) "–" else "${cell.prayersCompleted}",
-                            style = MaterialTheme.typography.labelSmall.asMonoPrecision(),
-                            fontSize = 10.sp,
-                            color = textColor,
-                            fontWeight = if (isStrongFill || cell.isToday) FontWeight.SemiBold else FontWeight.Normal
-                        )
+        weeks.forEachIndexed { weekIndex, weekRow ->
+            key(weekIndex) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    weekRow.forEach { cell ->
+                        key(cell.dateIso) {
+                            val isMutedPrior = cell.isIgnoredPriorDay
+                            val bgColor = if (isMutedPrior) {
+                                colors.canvas
+                            } else {
+                                contributionCellColor(cell.totalScore, colors)
+                            }
+                            val isStrongFill = !isMutedPrior && cell.totalScore >= 0.65f
+                            val textColor = when {
+                                isMutedPrior -> colors.inkTertiary.copy(alpha = 0.42f)
+                                cell.totalScore >= 0.88f -> colors.onAccentGold
+                                cell.totalScore >= 0.65f -> colors.onAccentEmerald
+                                else -> colors.inkSecondary
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(24.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(bgColor)
+                                    .then(
+                                        when {
+                                            cell.isToday -> Modifier.border(1.25.dp, colors.inkPrimary, RoundedCornerShape(4.dp))
+                                            isMutedPrior -> Modifier.border(0.6.dp, colors.hairline, RoundedCornerShape(4.dp))
+                                            else -> Modifier
+                                        }
+                                    )
+                                    .clickable { onDayCellClick(cell) }
+                                    .testTag("grid_day_cell_${cell.dateIso}"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (isMutedPrior) "–" else "${cell.prayersCompleted}",
+                                    style = MaterialTheme.typography.labelSmall.asMonoPrecision(),
+                                    fontSize = 10.sp,
+                                    color = textColor,
+                                    fontWeight = if (isStrongFill || cell.isToday) FontWeight.SemiBold else FontWeight.Normal
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
     }
 }
+
+private val WEEKDAY_INITIALS = listOf("S", "M", "T", "W", "T", "F", "S")
+private val CONTRIBUTION_LEGEND_LEVELS = listOf(0.15f, 0.45f, 0.75f, 1.0f)
 
 private fun contributionCellColor(score: Float, colors: NoorThemePalette): Color {
     return when {

@@ -1,5 +1,6 @@
 package com.creationers.noorprayer.data
 
+import androidx.compose.runtime.Immutable
 import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
@@ -106,6 +107,7 @@ data class AthkaarLogEntity(
  * 2. adhanMinutes: Mosque Adhan time (either fixed clock time or PST + adhanOffsetMinutes)
  * 3. jamaahMinutes: Mosque Jama'ah time (either fixed clock time or Adhan + jamaahOffsetMinutes)
  */
+@Immutable
 data class PrayerItemUiModel(
     val id: String,
     val nameEnglish: String,
@@ -148,6 +150,7 @@ data class PrayerItemUiModel(
         get() = (jamaahMinutes - 15).coerceAtLeast(adhanMinutes)
 }
 
+@Immutable
 data class SolarWarningItemUiModel(
     val id: String,
     val title: String,
@@ -156,6 +159,7 @@ data class SolarWarningItemUiModel(
     val isActiveNow: Boolean = false
 )
 
+@Immutable
 data class AthkaarHabitUiModel(
     val id: String,
     val title: String,
@@ -168,6 +172,7 @@ data class AthkaarHabitUiModel(
     val isBedtimeTracker: Boolean = false
 )
 
+@Immutable
 data class HistoricalDayPrayerUiModel(
     val prayerId: String,
     val nameEnglish: String,
@@ -179,6 +184,7 @@ data class HistoricalDayPrayerUiModel(
     val pstFormatted: String = ""
 )
 
+@Immutable
 data class DayContributionCell(
     val dateIso: String,
     val dayOfWeekShort: String,

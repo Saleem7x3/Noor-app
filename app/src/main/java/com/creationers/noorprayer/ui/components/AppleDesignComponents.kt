@@ -45,11 +45,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoGraph
-import androidx.compose.material.icons.rounded.Mosque
-import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -57,6 +52,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,7 +62,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -375,13 +370,13 @@ fun AppleFloatingGlassDock(
         DockTabSpec(
             tab = ActiveTab.NOTIFICATION_LOCK,
             label = stringResource(R.string.nav_notification),
-            icon = Icons.Rounded.NotificationsActive,
+            icon = NoorIcons.NotificationsActive,
             testTag = "nav_tab_notification"
         ),
         DockTabSpec(
             tab = ActiveTab.HOME_PRAYERS,
             label = stringResource(R.string.nav_home),
-            icon = Icons.Rounded.Mosque,
+            icon = NoorIcons.Mosque,
             testTag = "nav_tab_home",
             badgeCount = prayersQazaBadgeCount,
             badgeTestTag = "nav_badge_prayers_qaza"
@@ -389,7 +384,7 @@ fun AppleFloatingGlassDock(
         DockTabSpec(
             tab = ActiveTab.ANALYTICS_HABITS,
             label = stringResource(R.string.nav_analytics),
-            icon = Icons.Rounded.AutoGraph,
+            icon = NoorIcons.AutoGraph,
             testTag = "nav_tab_analytics",
             badgeCount = analyticsQazaBadgeCount,
             badgeTestTag = "nav_badge_analytics_qaza"
@@ -397,7 +392,7 @@ fun AppleFloatingGlassDock(
         DockTabSpec(
             tab = ActiveTab.ARCHITECTURE_BLUEPRINT,
             label = stringResource(R.string.nav_architecture),
-            icon = Icons.Rounded.Tune,
+            icon = NoorIcons.Tune,
             testTag = "nav_tab_architecture"
         )
     )
@@ -530,18 +525,24 @@ fun AppleFloatingGlassDock(
  * Priority-ordered state for the unified Dynamic Island-style floating squircle
  * hovering directly above the Prayers (Tab 2) and Analytics (Tab 3) dock buttons.
  */
+@Immutable
 sealed interface BottomSquircleAlertState {
+    @Immutable
     data object Hidden : BottomSquircleAlertState
+
+    @Immutable
     data class UndoUncheck(
         val prayerName: String,
         val secondsRemaining: Int
     ) : BottomSquircleAlertState
 
+    @Immutable
     data class StatusNotice(
         val message: String,
         val isWarning: Boolean
     ) : BottomSquircleAlertState
 
+    @Immutable
     data class QazaPending(
         val totalCount: Int,
         val pendingNames: List<String>
@@ -682,7 +683,7 @@ fun BottomSquircleAlertIsland(
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Undo,
+                                        imageVector = NoorIcons.Undo,
                                         contentDescription = "Undo uncheck",
                                         tint = colors.accentGold,
                                         modifier = Modifier.size(15.dp)

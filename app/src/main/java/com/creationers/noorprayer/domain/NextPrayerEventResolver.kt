@@ -1,5 +1,6 @@
 package com.creationers.noorprayer.domain
 
+import androidx.compose.runtime.Immutable
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -33,6 +34,7 @@ enum class AfterPrayedNotificationMode(val displayName: String) {
 /**
  * Epoch-millisecond timeline for one prayer window on a specific date sheet.
  */
+@Immutable
 data class PrayerWindowSchedule(
     val prayerId: String,
     val dateIso: String,
@@ -49,6 +51,7 @@ data class PrayerWindowSchedule(
  * Pure snapshot representing the single immediate next prayer event to display in the
  * Android system notification and Screen 1 lock-screen card.
  */
+@Immutable
 data class NextPrayerEventSnapshot(
     val prayerId: String,
     val prayerNameLocalized: String,
