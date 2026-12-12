@@ -126,6 +126,9 @@ object AppUpdateChecker {
                 val name = asset.optString("name", "").trim()
                 val downloadUrl = asset.optString("browser_download_url", "").trim()
                 if (name.endsWith(".apk", ignoreCase = true) && downloadUrl.isNotBlank()) {
+                    val isLegacyHelper = name.contains("legacy", ignoreCase = true) ||
+                        name.contains("exporter", ignoreCase = true)
+                    if (isLegacyHelper) continue
                     val isPreferredName = name.startsWith("NoorPrayer", ignoreCase = true)
                     if (apkUrl == null || isPreferredName) {
                         apkUrl = downloadUrl

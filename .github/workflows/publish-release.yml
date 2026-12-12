@@ -7,6 +7,7 @@ on:
       - master
     paths:
       - 'release/*.apk'
+      - '.github/workflows/publish-release.yml'
   pull_request:
     branches:
       - main
@@ -96,15 +97,26 @@ jobs:
           echo "prebuilt_apk=${PREBUILT_APK}" >> "$GITHUB_OUTPUT"
           echo "signed=${SIGNED}" >> "$GITHUB_OUTPUT"
 
-      - name: Stage pre-built APK from /release
+      - name: Stage pre-built APKs from /release
         id: stage_prebuilt
         if: ${{ steps.meta.outputs.prebuilt_apk != '' && github.event_name != 'pull_request' }}
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p dist-release
+          PRIMARY_SRC="${{ steps.meta.outputs.prebuilt_apk }}"
           ASSET_NAME="NoorPrayer-${{ steps.meta.outputs.tag }}.apk"
-          cp "${{ steps.meta.outputs.prebuilt_apk }}" "dist-release/${ASSET_NAME}"
+          cp "${PRIMARY_SRC}" "dist-release/${ASSET_NAME}"
+
+          # Also stage any companion APKs in /release (e.g. Legacy-Noor-Exporter-kxmzqp.apk)
+          shopt -s nullglob
+          for apk in release/*.apk; do
+            if [ "${apk}" != "${PRIMARY_SRC}" ]; then
+              cp "${apk}" "dist-release/$(basename "${apk}")"
+            fi
+          done
+
+          ls -lh dist-release/
           echo "asset_name=${ASSET_NAME}" >> "$GITHUB_OUTPUT"
           echo "build_kind=Release APK (R8 Minified, from /release)" >> "$GITHUB_OUTPUT"
 
@@ -227,20 +239,33 @@ jobs:
         run: |
           set -euo pipefail
 
-          (cd dist-release && sha256sum "${ASSET_NAME}" > SHA256SUMS.txt)
+          (cd dist-release && sha256sum *.apk > SHA256SUMS.txt)
           APK_SIZE=$(du -h "dist-release/${ASSET_NAME}" | awk '{print $1}')
-          APK_SHA256=$(awk '{print $1}' dist-release/SHA256SUMS.txt)
+          APK_SHA256=$(grep " ${ASSET_NAME}$" dist-release/SHA256SUMS.txt | awk '{print $1}')
 
           HIGHLIGHTS_FILE="dist-release/RELEASE_NOTES.md"
           cat <<EOF > "$HIGHLIGHTS_FILE"
-          ## Noor Prayer Android APK
+          ## Noor Prayer Android APKs
 
           - **Version**: \`${{ steps.meta.outputs.version_name }}\` (code \`${{ steps.meta.outputs.version_code }}\`)
           - **Build**: ${BUILD_KIND}
-          - **Artifact**: \`${ASSET_NAME}\` (${APK_SIZE})
+          - **Main Release APK**: \`${ASSET_NAME}\` (${APK_SIZE})
           - **SHA-256**: \`${APK_SHA256}\`
 
           EOF
+
+          shopt -s nullglob
+          for extra in dist-release/*.apk; do
+            EXTRA_NAME="$(basename "${extra}")"
+            if [ "${EXTRA_NAME}" != "${ASSET_NAME}" ]; then
+              EXTRA_SIZE=$(du -h "${extra}" | awk '{print $1}')
+              EXTRA_SHA256=$(grep " ${EXTRA_NAME}$" dist-release/SHA256SUMS.txt | awk '{print $1}')
+              cat <<EOF >> "$HIGHLIGHTS_FILE"
+          - **Legacy Migration Exporter APK**: \`${EXTRA_NAME}\` (${EXTRA_SIZE}) — SHA-256: \`${EXTRA_SHA256}\`
+          EOF
+            fi
+          done
+          echo "" >> "$HIGHLIGHTS_FILE"
 
           if [ -f "release/README.md" ]; then
             awk '/^## Latest Build Highlights/{flag=1} /^## Manual Sideload Installation/{flag=0} flag' release/README.md >> "$HIGHLIGHTS_FILE"
@@ -259,7 +284,7 @@ jobs:
           echo "apk_sha256=${APK_SHA256}" >> "$GITHUB_OUTPUT"
           echo "build_kind=${BUILD_KIND}" >> "$GITHUB_OUTPUT"
 
-      - name: Publish APK directly to GitHub Releases (latest)
+      - name: Publish APKs directly to GitHub Releases (latest)
         id: release
         if: ${{ github.event_name != 'pull_request' }}
         uses: softprops/action-gh-release@v2
@@ -272,7 +297,7 @@ jobs:
           fail_on_unmatched_files: true
           body_path: dist-release/RELEASE_NOTES.md
           files: |
-            dist-release/${{ steps.package.outputs.asset_name }}
+            dist-release/*.apk
             dist-release/SHA256SUMS.txt
 
       - name: Write workflow summary
@@ -283,6 +308,6 @@ jobs:
           ### Noor Prayer Release Summary
           - **Release**: \`${{ steps.meta.outputs.tag }}\` (Latest: \`${{ inputs.prerelease != true }}\`)
           - **Build**: ${{ steps.package.outputs.build_kind }}
-          - **Asset**: \`${{ steps.package.outputs.asset_name }}\` (${{ steps.package.outputs.apk_size }})
+          - **Primary Asset**: \`${{ steps.package.outputs.asset_name }}\` (${{ steps.package.outputs.apk_size }})
           - **SHA-256**: \`${{ steps.package.outputs.apk_sha256 }}\`
           EOF

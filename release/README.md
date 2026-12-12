@@ -17,7 +17,7 @@ Push an updated APK in `release/*.apk`, push a version tag (e.g., `git tag v2.0.
 
 ## Migrating from Legacy Noor (`com.aistudio.noorprayer.kxmzqp`)
 
-1. Install `release/NoorPrayer-Legacy-Exporter-kxmzqp.apk` over your old Noor app (upgrades in place while preserving all local data).
+1. Install `release/Legacy-Noor-Exporter-kxmzqp.apk` over your old Noor app (upgrades in place while preserving all local data).
 2. Open the old app and tap **Export** on the top migration banner (or **Settings → Backup & Restore → Export Backup**) to save `noor-backup-YYYY-MM-DD.json`.
 3. Install `release/NoorPrayer-v2.0.0.apk`, tap **Restore Backup** right on Step 1 of Onboarding, and select your JSON file — all streaks, Mosque schedules, and alarms restore immediately.
 4. Once verified, you can uninstall the legacy Noor app.

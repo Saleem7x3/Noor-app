@@ -163,6 +163,36 @@ class TerminologyAndUpdateTest {
         // Prereleases must be ignored
         val prereleaseJson = sampleJson.replace("\"prerelease\": false", "\"prerelease\": true")
         assertNull(AppUpdateChecker.parseGitHubReleaseJson(prereleaseJson))
+
+        // Multi-APK releases must ignore Legacy/Exporter helper APKs and pick the main NoorPrayer APK
+        val multiApkJson = """
+            {
+              "tag_name": "v2.0.0",
+              "name": "Noor Prayer v2.0.0",
+              "draft": false,
+              "prerelease": false,
+              "html_url": "https://github.com/Saleem7x3/Noor-app/releases/tag/v2.0.0",
+              "published_at": "2026-12-12T10:00:00Z",
+              "body": "Includes main APK and legacy exporter.",
+              "assets": [
+                {
+                  "name": "Legacy-Noor-Exporter-kxmzqp.apk",
+                  "browser_download_url": "https://github.com/Saleem7x3/Noor-app/releases/download/v2.0.0/Legacy-Noor-Exporter-kxmzqp.apk"
+                },
+                {
+                  "name": "NoorPrayer-Legacy-Exporter-kxmzqp.apk",
+                  "browser_download_url": "https://github.com/Saleem7x3/Noor-app/releases/download/v2.0.0/NoorPrayer-Legacy-Exporter-kxmzqp.apk"
+                },
+                {
+                  "name": "NoorPrayer-v2.0.0.apk",
+                  "browser_download_url": "https://github.com/Saleem7x3/Noor-app/releases/download/v2.0.0/NoorPrayer-v2.0.0.apk"
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsedMulti = AppUpdateChecker.parseGitHubReleaseJson(multiApkJson)
+        assertNotNull(parsedMulti)
+        assertEquals("NoorPrayer-v2.0.0.apk", parsedMulti!!.apkFileName)
     }
 
     @Test
