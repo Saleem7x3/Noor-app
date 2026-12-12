@@ -15,6 +15,7 @@ import com.creationers.noorprayer.domain.AfterPrayedNotificationMode
 import com.creationers.noorprayer.domain.AsrMadhab
 import com.creationers.noorprayer.domain.CalculationMethod
 import com.creationers.noorprayer.domain.CityLocation
+import com.creationers.noorprayer.domain.NoorBackupSettings
 import com.creationers.noorprayer.domain.PrayerCalculationConfig
 import com.creationers.noorprayer.domain.TerminologyMode
 import kotlinx.coroutines.flow.Flow
@@ -403,6 +404,60 @@ class PrayerAlarmDataStore(private val context: Context) {
             prefs[Keys.IS_FOREGROUND_LOOP_ACTIVE] = false
             prefs[Keys.LAST_TRIGGER_STAGE] = stageLabel
             prefs[Keys.LAST_EVENT_DESCRIPTION] = reason
+        }
+    }
+
+    suspend fun restoreFromBackup(
+        settings: NoorBackupSettings,
+        city: CityLocation?,
+        isGps: Boolean
+    ) {
+        context.prayerAlarmDataStore.edit { prefs ->
+            prefs[Keys.THEME_MODE] = settings.themeMode
+            prefs[Keys.HERO_CARD_STYLE] = settings.heroCardStyle
+            prefs[Keys.DISPLAY_SCALE_MODE] = settings.displayScaleMode
+            prefs[Keys.CALCULATION_METHOD] = settings.calculationMethod
+            prefs[Keys.ASR_MADHAB] = settings.asrMadhab
+            prefs[Keys.MANUAL_FAJR_ANGLE] = settings.manualFajrAngle.coerceIn(10.0, 24.0)
+            prefs[Keys.MANUAL_ISHA_USE_FIXED_MINUTES] = settings.manualIshaUseFixedMinutes
+            prefs[Keys.MANUAL_ISHA_ANGLE] = settings.manualIshaAngle.coerceIn(10.0, 24.0)
+            prefs[Keys.MANUAL_ISHA_MINUTES_AFTER_MAGHRIB] = settings.manualIshaMinutesAfterMaghrib.coerceIn(45, 150)
+            if (!settings.analyticsStartDateIso.isNullOrBlank()) {
+                prefs[Keys.ANALYTICS_START_DATE_ISO] = settings.analyticsStartDateIso
+            } else {
+                prefs.remove(Keys.ANALYTICS_START_DATE_ISO)
+            }
+            prefs[Keys.IGNORE_PRIOR_ANALYTICS_DAYS] = settings.ignorePriorAnalyticsDays
+            prefs[Keys.HIJRI_DAY_OFFSET] = settings.hijriDayOffset.coerceIn(-2, 2)
+            prefs[Keys.AUTO_JAMAAH_WINDOW_MINUTES] = settings.autoJamaahWindowMinutes.coerceIn(0, 60)
+            prefs[Keys.MANUAL_QAZA_BACKLOG_COUNT] = settings.manualQazaBacklogCount.coerceIn(-500, 50_000)
+            prefs[Keys.AUTO_SILENCE_DURING_JAMAAH] = settings.autoSilenceDuringJamaah
+            prefs[Keys.DYNAMIC_LAUNCHER_ICON_ENABLED] = settings.dynamicLauncherIconEnabled
+            prefs[Keys.TERMINOLOGY_MODE] = settings.terminologyMode
+            prefs[Keys.AUTO_UPDATE_CHECK_ENABLED] = settings.autoUpdateCheckEnabled
+            prefs[Keys.AFTER_PRAYED_NOTIFICATION_MODE] = settings.afterPrayedNotificationMode
+
+            if (city != null) {
+                prefs[Keys.SAVED_CITY_ID] = city.id
+                prefs[Keys.SAVED_CITY_NAME] = city.name
+                prefs[Keys.SAVED_CITY_COUNTRY] = city.country
+                prefs[Keys.SAVED_CITY_LATITUDE] = city.latitude
+                prefs[Keys.SAVED_CITY_LONGITUDE] = city.longitude
+                prefs[Keys.SAVED_CITY_TZ_OFFSET] = city.timeZoneOffsetHours
+                prefs[Keys.SAVED_CITY_IS_GPS] = isGps
+            }
+
+            // Returning users restoring a backup skip onboarding immediately,
+            // and stale notification snooze/dismissed runtime keys are cleared cleanly.
+            prefs[Keys.HAS_COMPLETED_ONBOARDING] = true
+            prefs[Keys.ACTIVE_NAG_PRAYER_ID] = ""
+            prefs[Keys.NAG_ITERATION_COUNT] = 0
+            prefs[Keys.SNOOZED_EXTRA_MINUTES] = 0
+            prefs[Keys.SNOOZE_UNTIL_EPOCH_MS] = 0L
+            prefs[Keys.DISMISSED_PRAYER_KEY] = ""
+            prefs[Keys.IS_FOREGROUND_LOOP_ACTIVE] = false
+            prefs[Keys.LAST_TRIGGER_STAGE] = "BACKUP_RESTORED"
+            prefs[Keys.LAST_EVENT_DESCRIPTION] = "Backup restored • Exact alarms rescheduled"
         }
     }
 }

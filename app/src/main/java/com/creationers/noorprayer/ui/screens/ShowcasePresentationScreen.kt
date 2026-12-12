@@ -1,5 +1,6 @@
 package com.creationers.noorprayer.ui.screens
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
@@ -57,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.creationers.noorprayer.BuildConfig
 import com.creationers.noorprayer.data.AthkaarHabitUiModel
 import com.creationers.noorprayer.data.PrayerCompletionStatus
 import com.creationers.noorprayer.data.PrayerItemUiModel
@@ -68,6 +70,7 @@ import com.creationers.noorprayer.domain.TerminologyMode
 import com.creationers.noorprayer.ui.components.AppleFloatingGlassDock
 import com.creationers.noorprayer.ui.components.BottomSquircleAlertIsland
 import com.creationers.noorprayer.ui.components.BottomSquircleAlertState
+import com.creationers.noorprayer.ui.components.LegacyMigrationBanner
 import com.creationers.noorprayer.ui.components.SwissInsetGroup
 import com.creationers.noorprayer.ui.components.appleSpringClickable
 import com.creationers.noorprayer.ui.feature.alerts.NotificationLockScreenContent
@@ -134,7 +137,11 @@ fun NoorPrayerAppRoot(
     onUpdateAnalyticsTrackingPreference: (Boolean, String?) -> Unit = { _, _ -> },
     onReopenOnboarding: () -> Unit = {},
     isDeviceLocationEnabled: () -> Boolean = { true },
-    onMarkPendingGpsAfterSettings: () -> Unit = {}
+    onMarkPendingGpsAfterSettings: () -> Unit = {},
+    isBackupBusy: Boolean = false,
+    onExportBackupUri: (Uri) -> Unit = {},
+    onImportBackupUri: (Uri) -> Unit = {},
+    showLegacyMigrationBanner: Boolean = BuildConfig.SHOW_LEGACY_MIGRATION_BANNER
 ) {
     val haptics = LocalHapticFeedback.current
     val colors = NoorTheme.colors
@@ -207,6 +214,8 @@ fun NoorPrayerAppRoot(
         label = "bottom_scroll_clearance"
     )
 
+    var dismissLegacyBannerForSession by remember { mutableStateOf(false) }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -217,6 +226,14 @@ fun NoorPrayerAppRoot(
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.statusBars)
         ) {
+            if (showLegacyMigrationBanner && !dismissLegacyBannerForSession) {
+                LegacyMigrationBanner(
+                    isBackupBusy = isBackupBusy,
+                    onExportBackupUri = onExportBackupUri,
+                    onDismiss = { dismissLegacyBannerForSession = true },
+                    onBannerMessage = onBannerMessage
+                )
+            }
             if (uiState.displayMode == AppDisplayMode.SHOWCASE_3_SCREENS) {
                 ThreeScreenShowcaseDeck(
                     uiState = uiState,
@@ -425,6 +442,9 @@ fun NoorPrayerAppRoot(
                                         onReopenOnboarding = onReopenOnboarding,
                                         isDeviceLocationEnabled = isDeviceLocationEnabled,
                                         onMarkPendingGpsAfterSettings = onMarkPendingGpsAfterSettings,
+                                        isBackupBusy = isBackupBusy,
+                                        onExportBackupUri = onExportBackupUri,
+                                        onImportBackupUri = onImportBackupUri,
                                         onBannerMessage = onBannerMessage
                                     )
                                 }

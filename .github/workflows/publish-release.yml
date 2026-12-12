@@ -81,7 +81,7 @@ jobs:
           if [ -f "release/NoorPrayer-${TAG}.apk" ]; then
             PREBUILT_APK="release/NoorPrayer-${TAG}.apk"
           else
-            PREBUILT_APK=$(ls -1t release/*.apk 2>/dev/null | head -n 1 || true)
+            PREBUILT_APK=$(ls -1t release/NoorPrayer-v*.apk 2>/dev/null | head -n 1 || true)
           fi
 
           SIGNED="false"

@@ -10,12 +10,15 @@ android {
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
-    applicationId = "com.creationers.noorprayer"
+    val overrideAppId = providers.gradleProperty("overrideApplicationId").orNull?.takeIf { it.isNotBlank() }
+    val legacyMigrationBanner = providers.gradleProperty("legacyMigrationBanner").orNull?.toBoolean() ?: false
+    applicationId = overrideAppId ?: "com.creationers.noorprayer"
     minSdk = 24
     targetSdk = 36
     versionCode = 20000
     versionName = "2.0.0"
 
+    buildConfigField("boolean", "SHOW_LEGACY_MIGRATION_BANNER", legacyMigrationBanner.toString())
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 

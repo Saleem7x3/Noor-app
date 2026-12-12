@@ -57,7 +57,9 @@ internal fun OnboardingLocationStep(
     onTriggerGps: () -> Unit,
     onSelectCity: (CityLocation) -> Unit,
     onSearchQueryChanged: (String) -> Unit,
-    onAddCustomLocation: (String, String, Double, Double) -> Unit
+    onAddCustomLocation: (String, String, Double, Double) -> Unit,
+    onRestoreBackupClick: () -> Unit = {},
+    isBackupBusy: Boolean = false
 ) {
     val colors = NoorTheme.colors
     var showCustomCoords by remember { mutableStateOf(false) }
@@ -72,6 +74,62 @@ internal fun OnboardingLocationStep(
         arabicLabel = "الموقع",
         subtitle = "Accurate solar prayer times depend on your exact coordinates. Use live GPS or pick any city worldwide."
     )
+
+    // Returning-user Offline JSON Restore Card
+    SwissInsetGroup(
+        borderColor = colors.accentGold.copy(alpha = 0.5f),
+        modifier = Modifier.testTag("onboarding_restore_backup_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = "MIGRATING FROM AN EARLIER NOOR BUILD?",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = IbmPlexMonoFontFamily,
+                        letterSpacing = 0.9.sp
+                    ),
+                    color = colors.accentGold,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "Restore your JSON backup to keep your prayer history, streaks, Jama'ah schedules, and preferences — setup is skipped automatically.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.inkSecondary
+                )
+            }
+            OutlinedButton(
+                onClick = onRestoreBackupClick,
+                enabled = !isBackupBusy,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(0.75.dp, colors.accentGold),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("onboarding_restore_backup_button")
+            ) {
+                Icon(
+                    imageVector = NoorIcons.RestartAlt,
+                    contentDescription = null,
+                    tint = colors.accentGold,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                AutoSizeSingleLineText(
+                    text = "Restore Backup",
+                    style = MaterialTheme.typography.labelLarge,
+                    maxFontSize = 13.5.sp,
+                    minFontSize = 11.sp,
+                    color = colors.accentGold,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
 
     // Selected Location Status Card
     SwissInsetGroup(

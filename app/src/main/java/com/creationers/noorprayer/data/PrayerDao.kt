@@ -17,6 +17,12 @@ interface PrayerDao {
     @Query("SELECT * FROM prayer_records")
     fun getAllPrayerRecords(): Flow<List<PrayerRecordEntity>>
 
+    @Query("SELECT * FROM prayer_records")
+    suspend fun getAllPrayerRecordsSync(): List<PrayerRecordEntity>
+
+    @Query("DELETE FROM prayer_records")
+    suspend fun deleteAllPrayerRecords()
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertPrayerRecord(record: PrayerRecordEntity)
 
@@ -32,6 +38,9 @@ interface PrayerDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertPrayerSetting(setting: PrayerSettingEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPrayerSettings(settings: List<PrayerSettingEntity>)
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertDefaultPrayerSettings(settings: List<PrayerSettingEntity>)
 
@@ -41,8 +50,17 @@ interface PrayerDao {
     @Query("SELECT * FROM athkaar_logs")
     fun getAllAthkaarLogs(): Flow<List<AthkaarLogEntity>>
 
+    @Query("SELECT * FROM athkaar_logs")
+    suspend fun getAllAthkaarLogsSync(): List<AthkaarLogEntity>
+
+    @Query("DELETE FROM athkaar_logs")
+    suspend fun deleteAllAthkaarLogs()
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAthkaarLog(log: AthkaarLogEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAthkaarLogs(logs: List<AthkaarLogEntity>)
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertAthkaarLogsIfEmpty(logs: List<AthkaarLogEntity>)

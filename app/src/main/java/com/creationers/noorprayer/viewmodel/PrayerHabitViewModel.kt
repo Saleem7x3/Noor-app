@@ -1,6 +1,7 @@
 package com.creationers.noorprayer.viewmodel
 
 import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -11,6 +12,7 @@ import com.creationers.noorprayer.data.PrayerItemUiModel
 import com.creationers.noorprayer.data.PrayerRepository
 import com.creationers.noorprayer.domain.AfterPrayedNotificationMode
 import com.creationers.noorprayer.domain.AppUpdateInfo
+import com.creationers.noorprayer.domain.BackupRestorePreview
 import com.creationers.noorprayer.domain.CityLocation
 import com.creationers.noorprayer.domain.IslamicTerms
 import com.creationers.noorprayer.domain.LauncherIconManager
@@ -126,6 +128,28 @@ class PrayerHabitViewModel(
         onArmAlarms = { city, postIfNeeded -> armDailyExactAlarmsForCity(city, postIfNeeded) },
         onBannerMessage = ::showTransientBanner
     )
+
+    private val backupCoordinator = BackupRestoreCoordinator(
+        scope = viewModelScope,
+        appContext = alarmScheduler.appContext,
+        repository = repository,
+        alarmDataStore = alarmDataStore,
+        getActiveCity = { locationCoordinator.selectedCity.value },
+        onRestoreApplied = { restoredCity, restoredIsGps, restoredConfig ->
+            currentCalculationConfig = restoredConfig
+            locationCoordinator.applyInitialCity(restoredCity, restoredIsGps, restoredConfig.method.shortCode)
+            currentEffectiveDateIso = resolveWindowUseCase.computeEffectiveDateIso(restoredCity, restoredConfig)
+            processedQazaRolloverKeys.clear()
+            _snoozedExtraMinutes.value = 0
+            _forceShowOnboarding.value = false
+            _boundaryRevision.value += 1L
+            armDailyExactAlarmsForCity(restoredCity, postActiveWindowNotificationIfNeeded = true)
+        },
+        onBannerMessage = ::showTransientBanner
+    )
+
+    val pendingRestorePreview: StateFlow<BackupRestorePreview?> = backupCoordinator.pendingRestorePreview
+    val isBackupBusy: StateFlow<Boolean> = backupCoordinator.isBusy
 
     private val baseControlFlow = combine(
         _displayMode,
@@ -422,6 +446,13 @@ class PrayerHabitViewModel(
     fun cancelAppUpdateDownload() = updateCoordinator.cancelAppUpdateDownload()
     fun dismissUpdateDialogForSession() = updateCoordinator.dismissUpdateDialogForSession()
     fun skipUpdateVersion(tag: String) = updateCoordinator.skipUpdateVersion(tag)
+
+    // --- Offline JSON Backup & Restore ---
+
+    fun exportBackupToUri(uri: Uri) = backupCoordinator.exportBackupToUri(uri)
+    fun inspectBackupFromUri(uri: Uri) = backupCoordinator.inspectBackupFromUri(uri)
+    fun confirmPendingRestore() = backupCoordinator.confirmPendingRestore()
+    fun dismissRestorePreview() = backupCoordinator.dismissRestorePreview()
 
     fun showTransientBanner(message: String) {
         bannerJob?.cancel()

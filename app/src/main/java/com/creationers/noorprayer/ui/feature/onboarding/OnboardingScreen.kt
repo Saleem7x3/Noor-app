@@ -3,6 +3,7 @@ package com.creationers.noorprayer.ui.feature.onboarding
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -85,7 +86,9 @@ fun OnboardingScreenContent(
     onMarkPendingGpsAfterSettings: () -> Unit,
     onUpdateCalculationConfig: (PrayerCalculationConfig) -> Unit,
     onCompleteOnboarding: (String?, Map<String, OnboardingCatchUpChoice>, Boolean) -> Unit,
-    onBannerMessage: (String) -> Unit
+    onBannerMessage: (String) -> Unit,
+    onImportBackupUri: (Uri) -> Unit = {},
+    isBackupBusy: Boolean = false
 ) {
     val context = LocalContext.current
     val colors = NoorTheme.colors
@@ -150,6 +153,14 @@ fun OnboardingScreenContent(
         } else {
             gpsStatusNote = "Acquiring GPS fix..."
             onRequestGpsLocation()
+        }
+    }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            onImportBackupUri(uri)
         }
     }
 
@@ -262,7 +273,17 @@ fun OnboardingScreenContent(
                             onAddCustomLocation = { name, country, lat, lon ->
                                 gpsStatusNote = null
                                 onAddCustomLocation(name, country, lat, lon)
-                            }
+                            },
+                            onRestoreBackupClick = {
+                                runCatching {
+                                    importBackupLauncher.launch(
+                                        arrayOf("application/json", "text/plain", "*/*")
+                                    )
+                                }.onFailure {
+                                    onBannerMessage("Could not open system file picker to select backup.")
+                                }
+                            },
+                            isBackupBusy = isBackupBusy
                         )
 
                         1 -> OnboardingMadhabMethodStep(

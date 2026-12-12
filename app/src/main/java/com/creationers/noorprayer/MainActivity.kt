@@ -77,6 +77,7 @@ import com.creationers.noorprayer.domain.PrayerIconSlot
 import com.creationers.noorprayer.notification.ExactPrayerAlarmScheduler
 import com.creationers.noorprayer.notification.PrayerNotificationHelper
 import com.creationers.noorprayer.ui.components.AppleHairlineDivider
+import com.creationers.noorprayer.ui.components.BackupRestorePreviewDialog
 import com.creationers.noorprayer.ui.components.NoorIcons
 import com.creationers.noorprayer.ui.components.NoorLaunchOverlay
 import com.creationers.noorprayer.ui.feature.onboarding.OnboardingScreenContent
@@ -123,7 +124,7 @@ class MainActivity : ComponentActivity() {
 
         val appCtx = applicationContext
         val database = AppDatabase.getInstance(appCtx)
-        val repository = PrayerRepository(database.prayerDao())
+        val repository = PrayerRepository(database.prayerDao(), database)
         val alarmDataStore = PrayerAlarmDataStore(appCtx)
         val alarmScheduler = ExactPrayerAlarmScheduler(appCtx)
         val locationManager = LocationResolutionManager(appCtx)
@@ -138,6 +139,8 @@ class MainActivity : ComponentActivity() {
                 )
             )
             val uiState by viewModel.dashboardState.collectAsStateWithLifecycle()
+            val pendingRestorePreview by viewModel.pendingRestorePreview.collectAsStateWithLifecycle()
+            val isBackupBusy by viewModel.isBackupBusy.collectAsStateWithLifecycle()
             val coroutineScope = rememberCoroutineScope()
 
             var previewReplayState by remember { mutableStateOf<SettingsPreviewReplayState?>(null) }
@@ -259,7 +262,9 @@ class MainActivity : ComponentActivity() {
                                 onMarkPendingGpsAfterSettings = viewModel::markPendingGpsAfterLocationSettings,
                                 onUpdateCalculationConfig = viewModel::updateCalculationConfig,
                                 onCompleteOnboarding = viewModel::completeOnboarding,
-                                onBannerMessage = viewModel::showTransientBanner
+                                onBannerMessage = viewModel::showTransientBanner,
+                                onImportBackupUri = viewModel::inspectBackupFromUri,
+                                isBackupBusy = isBackupBusy
                             )
                         } else {
                             NoorPrayerAppRoot(
@@ -317,7 +322,10 @@ class MainActivity : ComponentActivity() {
                                 onUpdateAnalyticsTrackingPreference = viewModel::updateAnalyticsTrackingPreference,
                                 onReopenOnboarding = viewModel::reopenOnboarding,
                                 isDeviceLocationEnabled = viewModel::isDeviceLocationEnabled,
-                                onMarkPendingGpsAfterSettings = viewModel::markPendingGpsAfterLocationSettings
+                                onMarkPendingGpsAfterSettings = viewModel::markPendingGpsAfterLocationSettings,
+                                isBackupBusy = isBackupBusy,
+                                onExportBackupUri = viewModel::exportBackupToUri,
+                                onImportBackupUri = viewModel::inspectBackupFromUri
                             )
                         }
                     }
@@ -392,6 +400,17 @@ class MainActivity : ComponentActivity() {
                             onSkipVersionClicked = {
                                 viewModel.skipUpdateVersion(updateInfo.latestVersionTag)
                             }
+                        )
+                    }
+
+                    // Offline JSON Backup Restore Confirmation Dialog (Onboarding & Settings)
+                    val restorePreview = pendingRestorePreview
+                    if (restorePreview != null) {
+                        BackupRestorePreviewDialog(
+                            preview = restorePreview,
+                            isBusy = isBackupBusy,
+                            onConfirmRestore = viewModel::confirmPendingRestore,
+                            onDismiss = viewModel::dismissRestorePreview
                         )
                     }
                 }

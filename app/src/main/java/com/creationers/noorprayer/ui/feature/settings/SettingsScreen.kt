@@ -1,5 +1,6 @@
 package com.creationers.noorprayer.ui.feature.settings
 
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -60,6 +61,9 @@ fun ArchitectureBlueprintScreenContent(
     onReopenOnboarding: () -> Unit = {},
     isDeviceLocationEnabled: () -> Boolean = { true },
     onMarkPendingGpsAfterSettings: () -> Unit = {},
+    isBackupBusy: Boolean = false,
+    onExportBackupUri: (Uri) -> Unit = {},
+    onImportBackupUri: (Uri) -> Unit = {},
     onBannerMessage: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -96,6 +100,13 @@ fun ArchitectureBlueprintScreenContent(
             onReopenOnboarding = onReopenOnboarding,
             isDeviceLocationEnabled = isDeviceLocationEnabled,
             onMarkPendingGpsAfterSettings = onMarkPendingGpsAfterSettings,
+            onBannerMessage = onBannerMessage
+        )
+
+        SettingsBackupSection(
+            isBackupBusy = isBackupBusy,
+            onExportBackupUri = onExportBackupUri,
+            onImportBackupUri = onImportBackupUri,
             onBannerMessage = onBannerMessage
         )
 

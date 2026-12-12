@@ -1,5 +1,6 @@
 package com.creationers.noorprayer.data
 
+import androidx.room.withTransaction
 import com.creationers.noorprayer.domain.CityLocation
 import com.creationers.noorprayer.domain.PrayerTimeCalculator
 import kotlinx.coroutines.flow.Flow
@@ -8,7 +9,19 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 
-class PrayerRepository(private val prayerDao: PrayerDao) {
+data class RoomBackupData(
+    val prayerRecords: List<PrayerRecordEntity>,
+    val prayerSettings: List<PrayerSettingEntity>,
+    val athkaarLogs: List<AthkaarLogEntity>,
+    val userPreferences: UserPreferencesEntity?,
+    val savedCity: CityLocation?,
+    val isGpsLocation: Boolean
+)
+
+class PrayerRepository(
+    private val prayerDao: PrayerDao,
+    private val database: AppDatabase? = null
+) {
 
     val allPrayerSettings: Flow<List<PrayerSettingEntity>> = prayerDao.getAllPrayerSettings()
     val allPrayerRecords: Flow<List<PrayerRecordEntity>> = prayerDao.getAllPrayerRecords()
@@ -492,5 +505,83 @@ class PrayerRepository(private val prayerDao: PrayerDao) {
                 completedTimeFormatted = if (nextCompleted) timeFormatted else null
             )
         )
+    }
+
+    suspend fun snapshotRoomBackupData(): RoomBackupData {
+        val savedCityPair = getSavedSelectedCity()
+        return RoomBackupData(
+            prayerRecords = prayerDao.getAllPrayerRecordsSync(),
+            prayerSettings = prayerDao.getAllPrayerSettingsSync(),
+            athkaarLogs = prayerDao.getAllAthkaarLogsSync(),
+            userPreferences = prayerDao.getUserPreferencesSync(),
+            savedCity = savedCityPair?.first,
+            isGpsLocation = savedCityPair?.second ?: false
+        )
+    }
+
+    suspend fun restoreRoomBackupAtomically(
+        prayerRecords: List<PrayerRecordEntity>,
+        prayerSettings: List<PrayerSettingEntity>,
+        athkaarLogs: List<AthkaarLogEntity>,
+        userPreferences: UserPreferencesEntity?,
+        location: CityLocation?,
+        isGpsLocation: Boolean,
+        calculationMethodName: String
+    ) {
+        val applyBlock: suspend () -> Unit = {
+            prayerDao.deleteAllPrayerRecords()
+            if (prayerRecords.isNotEmpty()) {
+                prayerDao.upsertPrayerRecords(prayerRecords)
+            }
+
+            if (prayerSettings.isNotEmpty()) {
+                prayerDao.upsertPrayerSettings(prayerSettings)
+            }
+
+            prayerDao.deleteAllAthkaarLogs()
+            if (athkaarLogs.isNotEmpty()) {
+                prayerDao.upsertAthkaarLogs(athkaarLogs)
+            }
+
+            if (location != null) {
+                prayerDao.insertLocalCities(
+                    listOf(
+                        LocalCityEntity(
+                            cityId = location.id,
+                            cityName = location.name,
+                            countryName = location.country,
+                            latitude = location.latitude,
+                            longitude = location.longitude,
+                            timeZoneOffsetHours = location.timeZoneOffsetHours
+                        )
+                    )
+                )
+            }
+
+            val basePrefs = userPreferences ?: prayerDao.getUserPreferencesSync() ?: UserPreferencesEntity()
+            val mergedPrefs = if (location != null) {
+                basePrefs.copy(
+                    id = 1,
+                    useGpsLocation = isGpsLocation,
+                    selectedCityId = location.id,
+                    lastLatitude = location.latitude,
+                    lastLongitude = location.longitude,
+                    timeZoneOffsetHours = location.timeZoneOffsetHours,
+                    calculationMethod = calculationMethodName
+                )
+            } else {
+                basePrefs.copy(
+                    id = 1,
+                    calculationMethod = calculationMethodName
+                )
+            }
+            prayerDao.upsertUserPreferences(mergedPrefs)
+        }
+
+        if (database != null) {
+            database.withTransaction { applyBlock() }
+        } else {
+            applyBlock()
+        }
     }
 }
