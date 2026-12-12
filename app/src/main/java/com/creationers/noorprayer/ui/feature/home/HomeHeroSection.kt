@@ -55,17 +55,21 @@ import com.creationers.noorprayer.ui.theme.NoorTheme
 import com.creationers.noorprayer.ui.theme.arabicCalligraphyStyle
 import com.creationers.noorprayer.ui.theme.asMonoPrecision
 import com.creationers.noorprayer.ui.theme.withTabularDigits
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.creationers.noorprayer.viewmodel.LiveCountdownUiState
 import com.creationers.noorprayer.viewmodel.PrayerDashboardUiState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 internal fun HomeHeroSection(
     uiState: PrayerDashboardUiState,
+    liveCountdownFlow: StateFlow<LiveCountdownUiState>? = null,
     featuredPrayer: PrayerItemUiModel?,
     featuredAdhan: String,
     featuredJamaah: String,
     featuredEnd: String,
-    heroProgressFraction: Float,
+    fallbackHeroProgressFraction: Float,
     isTightDisplay: Boolean,
     onEditJamaahClicked: (PrayerItemUiModel) -> Unit,
     onRequestMarkLateIsha: (PrayerItemUiModel) -> Unit
@@ -115,11 +119,12 @@ internal fun HomeHeroSection(
                     )
                     PrayerHeroInnerContent(
                         uiState = uiState,
+                        liveCountdownFlow = liveCountdownFlow,
                         featuredPrayer = featuredPrayer,
                         featuredAdhan = featuredAdhan,
                         featuredJamaah = featuredJamaah,
                         featuredEnd = featuredEnd,
-                        heroProgressFraction = heroProgressFraction,
+                        fallbackHeroProgressFraction = fallbackHeroProgressFraction,
                         isTightDisplay = isTightDisplay,
                         onEditJamaahClicked = onEditJamaahClicked,
                         onRequestMarkLateIsha = onRequestMarkLateIsha,
@@ -135,11 +140,12 @@ internal fun HomeHeroSection(
         } else {
             PrayerHeroInnerContent(
                 uiState = uiState,
+                liveCountdownFlow = liveCountdownFlow,
                 featuredPrayer = featuredPrayer,
                 featuredAdhan = featuredAdhan,
                 featuredJamaah = featuredJamaah,
                 featuredEnd = featuredEnd,
-                heroProgressFraction = heroProgressFraction,
+                fallbackHeroProgressFraction = fallbackHeroProgressFraction,
                 isTightDisplay = isTightDisplay,
                 onEditJamaahClicked = onEditJamaahClicked,
                 onRequestMarkLateIsha = onRequestMarkLateIsha,
@@ -155,17 +161,26 @@ internal fun HomeHeroSection(
 @Composable
 private fun PrayerHeroInnerContent(
     uiState: PrayerDashboardUiState,
+    liveCountdownFlow: StateFlow<LiveCountdownUiState>?,
     featuredPrayer: PrayerItemUiModel?,
     featuredAdhan: String,
     featuredJamaah: String,
     featuredEnd: String,
-    heroProgressFraction: Float,
+    fallbackHeroProgressFraction: Float,
     isTightDisplay: Boolean,
     onEditJamaahClicked: (PrayerItemUiModel) -> Unit,
     onRequestMarkLateIsha: (PrayerItemUiModel) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = NoorTheme.colors
+    val liveCountdown = liveCountdownFlow?.collectAsStateWithLifecycle()?.value
+    val isUrgentWindow = liveCountdown?.isUrgentEndOfWindow ?: uiState.isUrgentEndOfWindow
+    val isJamaahPassed = liveCountdown?.isJamaahTimePassed ?: uiState.isJamaahTimePassed
+    val heroBlinkItems = liveCountdown?.heroCountdownBlinkItems ?: uiState.heroCountdownBlinkItems
+    val heroSubtitleText = liveCountdown?.heroCountdownSubtitleText ?: uiState.heroCountdownSubtitleText
+    val heroProgressFraction = liveCountdown?.heroProgressFraction ?: fallbackHeroProgressFraction
+    val heroLeftLabel = liveCountdown?.heroLeftTimeLabel ?: uiState.heroLeftTimeLabel
+    val heroLeftValue = liveCountdown?.heroLeftTimeValue ?: uiState.heroLeftTimeValue
 
     Column(
         modifier = modifier,
@@ -187,7 +202,7 @@ private fun PrayerHeroInnerContent(
                         .size(6.dp)
                         .clip(CircleShape)
                         .background(
-                            if (uiState.isUrgentEndOfWindow || uiState.isIshaMissedAfterMidnight) {
+                            if (isUrgentWindow || uiState.isIshaMissedAfterMidnight) {
                                 colors.accentCoral
                             } else {
                                 colors.accentGold
@@ -202,7 +217,7 @@ private fun PrayerHeroInnerContent(
                     ),
                     maxFontSize = if (isTightDisplay) 10.sp else 10.5.sp,
                     minFontSize = 8.sp,
-                    color = if (uiState.isUrgentEndOfWindow || uiState.isIshaMissedAfterMidnight) {
+                    color = if (isUrgentWindow || uiState.isIshaMissedAfterMidnight) {
                         colors.accentCoral
                     } else {
                         colors.accentGold
@@ -251,7 +266,6 @@ private fun PrayerHeroInnerContent(
                 )
             }
 
-            val heroBlinkItems = uiState.heroCountdownBlinkItems
             val shouldCycleHeroCountdown = heroBlinkItems.size > 1
             var heroBlinkIndex by remember { mutableIntStateOf(0) }
             val haptics = LocalHapticFeedback.current
@@ -268,8 +282,8 @@ private fun PrayerHeroInnerContent(
             }
 
             val subtitleColor = when {
-                uiState.isUrgentEndOfWindow || uiState.isIshaMissedAfterMidnight -> colors.accentCoral
-                uiState.isJamaahTimePassed -> colors.accentGold
+                isUrgentWindow || uiState.isIshaMissedAfterMidnight -> colors.accentCoral
+                isJamaahPassed -> colors.accentGold
                 else -> colors.inkSecondary
             }
 
@@ -335,7 +349,7 @@ private fun PrayerHeroInnerContent(
                 }
             } else {
                 AutoSizeSingleLineText(
-                    text = uiState.heroCountdownSubtitleText,
+                    text = heroSubtitleText,
                     style = MaterialTheme.typography.titleLarge.withTabularDigits(),
                     maxFontSize = if (isTightDisplay) 17.sp else 20.sp,
                     minFontSize = 12.5.sp,
@@ -359,7 +373,7 @@ private fun PrayerHeroInnerContent(
                         .fillMaxHeight()
                         .fillMaxWidth(heroProgressFraction)
                         .background(
-                            if (uiState.isUrgentEndOfWindow || uiState.isIshaMissedAfterMidnight) {
+                            if (isUrgentWindow || uiState.isIshaMissedAfterMidnight) {
                                 colors.accentCoral
                             } else {
                                 colors.accentGold
@@ -380,7 +394,7 @@ private fun PrayerHeroInnerContent(
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 AutoSizeSingleLineText(
-                    text = uiState.heroLeftTimeLabel.uppercase(),
+                    text = heroLeftLabel.uppercase(),
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = IbmPlexMonoFontFamily,
                         letterSpacing = 0.7.sp
@@ -390,7 +404,7 @@ private fun PrayerHeroInnerContent(
                     color = colors.inkTertiary
                 )
                 AutoSizeSingleLineText(
-                    text = uiState.heroLeftTimeValue.ifEmpty { featuredAdhan },
+                    text = heroLeftValue.ifEmpty { featuredAdhan },
                     style = MaterialTheme.typography.titleMedium.asMonoPrecision(),
                     maxFontSize = if (isTightDisplay) 13.5.sp else 15.sp,
                     minFontSize = 11.sp,

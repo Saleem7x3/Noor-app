@@ -1,19 +1,28 @@
 package com.creationers.noorprayer.ui.feature.alerts
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,7 +35,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,8 +54,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.creationers.noorprayer.ui.components.AutoSizeSingleLineText
-import com.creationers.noorprayer.ui.components.NoorIcons
 import com.creationers.noorprayer.ui.components.SwissInsetGroup
 import com.creationers.noorprayer.ui.theme.AmiriFontFamily
 import com.creationers.noorprayer.ui.theme.IbmPlexMonoFontFamily
@@ -50,6 +63,9 @@ import com.creationers.noorprayer.ui.theme.NoorTheme
 import com.creationers.noorprayer.ui.theme.arabicCalligraphyStyle
 import com.creationers.noorprayer.ui.theme.asMonoPrecision
 import com.creationers.noorprayer.ui.theme.withTabularDigits
+import com.creationers.noorprayer.viewmodel.LiveCountdownUiState
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
 
 private val HIJRI_OFFSETS = listOf(-2, -1, 0, 1, 2)
@@ -61,14 +77,18 @@ internal fun LockScreenClockHeader(
     showHijriStepper: Boolean,
     onToggleHijriStepper: () -> Unit,
     onUpdateHijriOffset: (Int) -> Unit,
-    currentTimeFormatted: String,
-    currentClockSeconds: Int,
+    fallbackTimeFormatted: String,
+    fallbackClockSeconds: Int,
+    liveCountdownFlow: StateFlow<LiveCountdownUiState>? = null,
     dayAndDateBadgeText: String,
     selectedCityName: String,
     isTightDisplay: Boolean
 ) {
     val colors = NoorTheme.colors
     val haptics = LocalHapticFeedback.current
+    val liveCountdown = liveCountdownFlow?.collectAsStateWithLifecycle()?.value
+    val currentTimeFormatted = liveCountdown?.currentTimeFormatted ?: fallbackTimeFormatted
+    val currentClockSeconds = liveCountdown?.currentClockSeconds ?: fallbackClockSeconds
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -256,24 +276,75 @@ internal fun LockScreenClockHeader(
 
 @Composable
 internal fun LockPreviewCard(
-    displayPrayerName: String,
-    prayerArabic: String,
-    eventLabel: String,
-    eventTargetTime: String,
-    hiddenNotice: String?,
-    countdownText: String,
-    animatedProgress: Float,
-    displayPct: Int,
-    accentForEvent: Color,
+    headerStatusLabel: String,
+    jamaahPillText: String,
+    prayerNameEnglish: String,
+    prayerNameArabic: String,
+    startsTimeFormatted: String,
+    adhanLabelUpper: String,
+    adhanTimeFormatted: String,
+    endsTimeFormatted: String,
+    adhanCheckpointLabel: String,
+    jamaahCheckpointLabel: String,
+    adhanCheckpointFraction: Float,
+    jamaahCheckpointFraction: Float,
+    isFeaturedPrayerActiveWindow: Boolean,
+    isIshaMissedAfterMidnight: Boolean,
+    fallbackUrgentEndOfWindow: Boolean,
+    fallbackSnoozeEnabled: Boolean,
+    fallbackBlinkItems: List<String>,
+    fallbackCountdownText: String,
+    fallbackProgressFraction: Float,
+    liveCountdownFlow: StateFlow<LiveCountdownUiState>? = null,
     isTightDisplay: Boolean,
     onEditPrayerTimes: () -> Unit,
-    actionsContent: @Composable () -> Unit
+    onToggleCountdownMode: () -> Unit,
+    actionsContent: @Composable (isSnoozeEnabledNow: Boolean) -> Unit
 ) {
     val colors = NoorTheme.colors
     val haptics = LocalHapticFeedback.current
+    val liveCountdown = liveCountdownFlow?.collectAsStateWithLifecycle()?.value
+
+    val isUrgentNow = (liveCountdown?.isUrgentEndOfWindow ?: fallbackUrgentEndOfWindow) || isIshaMissedAfterMidnight
+    val isSnoozeEnabledNow = liveCountdown?.isSnoozeEnabled ?: fallbackSnoozeEnabled
+    val accentColor = when {
+        isUrgentNow -> colors.accentCoral
+        isFeaturedPrayerActiveWindow -> colors.accentEmerald
+        else -> colors.accentGold
+    }
+
+    val rawProgress = if (isFeaturedPrayerActiveWindow) {
+        (liveCountdown?.notificationProgressFraction ?: fallbackProgressFraction).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    val animatedProgress by animateFloatAsState(
+        targetValue = rawProgress,
+        animationSpec = tween(durationMillis = 450),
+        label = "prayer_window_progress_bar"
+    )
+    val displayPct = (animatedProgress * 100f).toInt().coerceIn(0, 100)
+
+    val blinkItems = remember(liveCountdown?.lockScreenBlinkItems, fallbackBlinkItems, fallbackCountdownText) {
+        val candidate = liveCountdown?.lockScreenBlinkItems?.takeIf { it.isNotEmpty() }
+            ?: fallbackBlinkItems.takeIf { it.isNotEmpty() }
+        candidate ?: listOf(fallbackCountdownText)
+    }
+
+    var blinkIndex by remember { mutableIntStateOf(0) }
+    LaunchedEffect(blinkItems.size) {
+        blinkIndex = 0
+        if (blinkItems.size > 1) {
+            while (true) {
+                delay(3_000L)
+                blinkIndex = (blinkIndex + 1) % blinkItems.size
+            }
+        }
+    }
+    val safeBlinkIndex = if (blinkItems.isEmpty()) 0 else blinkIndex % blinkItems.size
 
     SwissInsetGroup(
-        borderColor = colors.hairline,
+        borderColor = if (isUrgentNow) colors.accentCoral.copy(alpha = 0.45f) else colors.hairline,
         modifier = Modifier.testTag("dynamic_notification_banner")
     ) {
         Column(
@@ -282,7 +353,7 @@ internal fun LockPreviewCard(
                 .padding(if (isTightDisplay) 16.dp else 20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Header: Next Event Badge + Target Clock Time
+            // Header: Status Label + Editable Jama'ah/Jamaat Pill
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -297,17 +368,18 @@ internal fun LockPreviewCard(
                         modifier = Modifier
                             .size(6.dp)
                             .clip(CircleShape)
-                            .background(accentForEvent)
+                            .background(accentColor)
                     )
                     AutoSizeSingleLineText(
-                        text = "NEXT EVENT · ${eventLabel.uppercase(Locale.US)}",
+                        text = headerStatusLabel.uppercase(Locale.US),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = IbmPlexMonoFontFamily,
                             letterSpacing = 0.7.sp
                         ),
                         maxFontSize = 10.sp,
                         minFontSize = 8.sp,
-                        color = colors.inkSecondary
+                        color = if (isUrgentNow) colors.accentCoral else colors.inkSecondary,
+                        modifier = Modifier.testTag("lock_screen_status_label")
                     )
                 }
 
@@ -326,90 +398,116 @@ internal fun LockPreviewCard(
                         .testTag("minutes_until_jamaah_badge")
                 ) {
                     AutoSizeSingleLineText(
-                        text = eventTargetTime,
+                        text = jamaahPillText,
                         style = MaterialTheme.typography.labelSmall.asMonoPrecision(),
                         maxFontSize = 11.sp,
                         minFontSize = 9.sp,
-                        color = accentForEvent,
+                        color = colors.accentGold,
                         fontWeight = FontWeight.SemiBold
                     )
                     Icon(
                         imageVector = Icons.Rounded.Edit,
                         contentDescription = "Edit prayer times",
-                        tint = accentForEvent,
+                        tint = colors.accentGold,
                         modifier = Modifier.size(11.dp)
                     )
                 }
             }
 
-            // Single Focused Event Headline
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = "$displayPrayerName $eventLabel",
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontSize = if (isTightDisplay) 23.sp else 26.sp,
-                        color = colors.inkPrimary,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier.testTag("next_event_headline")
-                    )
-                    Text(
-                        text = prayerArabic,
-                        style = arabicCalligraphyStyle(
-                            fontSize = if (isTightDisplay) 19.sp else 22.sp,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = colors.accentGold,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier.padding(bottom = 1.dp)
-                    )
-                }
-
-                if (!hiddenNotice.isNullOrBlank()) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier.testTag("notification_hidden_reason_label")
-                    ) {
-                        Icon(
-                            imageVector = NoorIcons.NotificationsOff,
-                            contentDescription = null,
-                            tint = colors.inkTertiary,
-                            modifier = Modifier.size(12.dp)
-                        )
-                        Text(
-                            text = hiddenNotice,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.inkTertiary
-                        )
-                    }
-                }
+            // Prayer Name + Arabic Calligraphy
+            Row(
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = prayerNameEnglish,
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontSize = if (isTightDisplay) 25.sp else 28.sp,
+                    color = colors.inkPrimary,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.testTag("next_event_headline")
+                )
+                Text(
+                    text = prayerNameArabic,
+                    style = arabicCalligraphyStyle(
+                        fontSize = if (isTightDisplay) 20.sp else 23.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = colors.accentGold,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(bottom = 1.dp)
+                )
             }
 
-            // Single Clean Loading Bar filling 0% -> 100% until this exact event's time
+            // Classic 3-Column Time Breakdown: STARTS | ADHAN/AZAN | ENDS
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("lock_screen_times_breakdown"),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                LockTimeColumn(
+                    label = "STARTS",
+                    value = startsTimeFormatted,
+                    alignment = Alignment.Start,
+                    isTightDisplay = isTightDisplay,
+                    modifier = Modifier.weight(1f)
+                )
+                LockTimeColumn(
+                    label = adhanLabelUpper,
+                    value = adhanTimeFormatted,
+                    alignment = Alignment.CenterHorizontally,
+                    isTightDisplay = isTightDisplay,
+                    modifier = Modifier.weight(1f)
+                )
+                LockTimeColumn(
+                    label = "ENDS",
+                    value = endsTimeFormatted,
+                    alignment = Alignment.End,
+                    isTightDisplay = isTightDisplay,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            // Rotating Countdown + Dual-Checkpoint Progress Bar (Azan & Jamaat)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable {
+                            if (blinkItems.size > 1) {
+                                blinkIndex = (blinkIndex + 1) % blinkItems.size
+                            }
+                            onToggleCountdownMode()
+                        },
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    AutoSizeSingleLineText(
-                        text = countdownText,
-                        style = MaterialTheme.typography.labelLarge.withTabularDigits(),
-                        maxFontSize = if (isTightDisplay) 12.5.sp else 13.5.sp,
-                        minFontSize = 10.sp,
-                        color = colors.inkPrimary,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("lock_screen_countdown_above_bar")
-                    )
+                    AnimatedContent(
+                        targetState = safeBlinkIndex,
+                        transitionSpec = {
+                            (slideInVertically(tween(240)) { it / 2 } + fadeIn(tween(220)))
+                                .togetherWith(slideOutVertically(tween(200)) { -it / 2 } + fadeOut(tween(180)))
+                        },
+                        modifier = Modifier.weight(1f),
+                        label = "lock_screen_blink_countdown"
+                    ) { idx ->
+                        val currentPhrase = blinkItems.getOrElse(idx) { blinkItems.firstOrNull().orEmpty() }
+                        AutoSizeSingleLineText(
+                            text = currentPhrase,
+                            style = MaterialTheme.typography.labelLarge.withTabularDigits(),
+                            maxFontSize = if (isTightDisplay) 12.5.sp else 13.5.sp,
+                            minFontSize = 10.sp,
+                            color = colors.inkPrimary,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.testTag("lock_screen_countdown_above_bar")
+                        )
+                    }
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "$displayPct%",
@@ -419,26 +517,176 @@ internal fun LockPreviewCard(
                     )
                 }
 
+                DualCheckpointProgressBar(
+                    progress = animatedProgress,
+                    adhanFraction = adhanCheckpointFraction,
+                    jamaahFraction = jamaahCheckpointFraction,
+                    adhanLabel = adhanCheckpointLabel,
+                    jamaahLabel = jamaahCheckpointLabel,
+                    activeColor = accentColor
+                )
+            }
+
+            actionsContent(isSnoozeEnabledNow)
+        }
+    }
+}
+
+@Composable
+private fun LockTimeColumn(
+    label: String,
+    value: String,
+    alignment: Alignment.Horizontal,
+    isTightDisplay: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val colors = NoorTheme.colors
+    Column(
+        modifier = modifier,
+        horizontalAlignment = alignment,
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = IbmPlexMonoFontFamily,
+                fontSize = 9.5.sp,
+                letterSpacing = 0.8.sp
+            ),
+            color = colors.inkTertiary,
+            maxLines = 1,
+            softWrap = false
+        )
+        AutoSizeSingleLineText(
+            text = value,
+            style = MaterialTheme.typography.labelLarge.asMonoPrecision(),
+            maxFontSize = if (isTightDisplay) 12.5.sp else 13.5.sp,
+            minFontSize = 10.sp,
+            color = colors.inkPrimary,
+            fontWeight = FontWeight.Medium
+        )
+    }
+}
+
+@Composable
+private fun DualCheckpointProgressBar(
+    progress: Float,
+    adhanFraction: Float,
+    jamaahFraction: Float,
+    adhanLabel: String,
+    jamaahLabel: String,
+    activeColor: Color
+) {
+    val colors = NoorTheme.colors
+    val adhanPos = adhanFraction.coerceIn(0.10f, 0.72f)
+    val jamaahPos = jamaahFraction.coerceIn((adhanPos + 0.14f).coerceAtMost(0.88f), 0.90f)
+    val dotSize = 10.dp
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("notification_progress_bar")
+    ) {
+        val barWidth = maxWidth
+        val adhanX = (barWidth * adhanPos) - (dotSize / 2)
+        val jamaahX = (barWidth * jamaahPos) - (dotSize / 2)
+        val adhanPassed = progress >= adhanPos && progress > 0f
+        val jamaahPassed = progress >= jamaahPos && progress > 0f
+
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(dotSize),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                // Base hairline track
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(4.dp)
                         .clip(RoundedCornerShape(2.dp))
                         .background(colors.hairline)
-                        .testTag("notification_progress_bar")
                 ) {
-                    val fillFrac = if (animatedProgress <= 0.001f) 0f else animatedProgress.coerceIn(0.02f, 1f)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(fillFrac)
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(accentForEvent)
-                    )
+                    val fillFrac = if (progress <= 0.001f) 0f else progress.coerceIn(0.02f, 1f)
+                    if (fillFrac > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(fillFrac)
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(activeColor)
+                        )
+                    }
                 }
+
+                // Adhan / Azan Checkpoint Ring
+                Box(
+                    modifier = Modifier
+                        .offset(x = adhanX.coerceIn(0.dp, (barWidth - dotSize).coerceAtLeast(0.dp)))
+                        .size(dotSize)
+                        .clip(CircleShape)
+                        .background(if (adhanPassed) colors.accentGold else colors.surfaceCard)
+                        .border(1.8.dp, colors.accentGold, CircleShape)
+                )
+
+                // Jama'ah / Jamaat Checkpoint Ring
+                Box(
+                    modifier = Modifier
+                        .offset(x = jamaahX.coerceIn(0.dp, (barWidth - dotSize).coerceAtLeast(0.dp)))
+                        .size(dotSize)
+                        .clip(CircleShape)
+                        .background(if (jamaahPassed) colors.accentEmerald else colors.surfaceCard)
+                        .border(1.8.dp, colors.accentEmerald, CircleShape)
+                )
             }
 
-            actionsContent()
+            // Checkpoint Micro-Labels beneath dots
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(14.dp)
+            ) {
+                val adhanLabelWidth = 44.dp
+                val jamaahLabelWidth = 54.dp
+                val rawAdhanLabelX = (barWidth * adhanPos) - (adhanLabelWidth / 2)
+                val rawJamaahLabelX = (barWidth * jamaahPos) - (jamaahLabelWidth / 2)
+                val clampedAdhanX = rawAdhanLabelX.coerceIn(0.dp, (barWidth - adhanLabelWidth - jamaahLabelWidth - 4.dp).coerceAtLeast(0.dp))
+                val clampedJamaahX = rawJamaahLabelX.coerceIn(
+                    (clampedAdhanX + adhanLabelWidth + 4.dp).coerceAtMost((barWidth - jamaahLabelWidth).coerceAtLeast(0.dp)),
+                    (barWidth - jamaahLabelWidth).coerceAtLeast(0.dp)
+                )
+
+                Text(
+                    text = adhanLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = IbmPlexMonoFontFamily,
+                        fontSize = 9.5.sp
+                    ),
+                    color = if (adhanPassed) colors.accentGold else colors.inkTertiary,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier
+                        .width(adhanLabelWidth)
+                        .offset(x = clampedAdhanX)
+                )
+
+                Text(
+                    text = jamaahLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = IbmPlexMonoFontFamily,
+                        fontSize = 9.5.sp
+                    ),
+                    color = if (jamaahPassed) colors.accentEmerald else colors.inkTertiary,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier
+                        .width(jamaahLabelWidth)
+                        .offset(x = clampedJamaahX)
+                )
+            }
         }
     }
 }

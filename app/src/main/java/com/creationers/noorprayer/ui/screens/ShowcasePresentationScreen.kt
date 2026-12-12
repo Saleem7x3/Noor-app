@@ -80,12 +80,15 @@ import com.creationers.noorprayer.ui.theme.IbmPlexMonoFontFamily
 import com.creationers.noorprayer.ui.theme.NoorTheme
 import com.creationers.noorprayer.viewmodel.ActiveTab
 import com.creationers.noorprayer.viewmodel.AppDisplayMode
+import com.creationers.noorprayer.viewmodel.LiveCountdownUiState
 import com.creationers.noorprayer.viewmodel.PrayerDashboardUiState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 fun NoorPrayerAppRoot(
     uiState: PrayerDashboardUiState,
+    liveCountdownFlow: StateFlow<LiveCountdownUiState>? = null,
     onSetDisplayMode: (AppDisplayMode) -> Unit,
     onSelectTab: (ActiveTab) -> Unit,
     onSelectCity: (CityLocation) -> Unit,
@@ -217,6 +220,7 @@ fun NoorPrayerAppRoot(
             if (uiState.displayMode == AppDisplayMode.SHOWCASE_3_SCREENS) {
                 ThreeScreenShowcaseDeck(
                     uiState = uiState,
+                    liveCountdownFlow = liveCountdownFlow,
                     onOpenScreenFull = { tab ->
                         onSelectTab(tab)
                         onSetDisplayMode(AppDisplayMode.INTERACTIVE_SINGLE_SCREEN)
@@ -294,6 +298,7 @@ fun NoorPrayerAppRoot(
                                     BackHandler { onSelectTab(ActiveTab.HOME_PRAYERS) }
                                     NotificationLockScreenContent(
                                         uiState = uiState,
+                                        liveCountdownFlow = liveCountdownFlow,
                                         onMarkAsPrayed = {
                                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                             onMarkFeaturedAsPrayed()
@@ -321,6 +326,7 @@ fun NoorPrayerAppRoot(
                                 ActiveTab.HOME_PRAYERS -> {
                                     PrayerHomeScreenContent(
                                         uiState = uiState,
+                                        liveCountdownFlow = liveCountdownFlow,
                                         onSelectCity = onSelectCity,
                                         onSearchLocationQueryChanged = onSearchLocationQueryChanged,
                                         onAddCustomLocation = onAddCustomLocation,
@@ -470,6 +476,7 @@ fun NoorPrayerAppRoot(
 @Composable
 private fun ThreeScreenShowcaseDeck(
     uiState: PrayerDashboardUiState,
+    liveCountdownFlow: StateFlow<LiveCountdownUiState>? = null,
     onOpenScreenFull: (ActiveTab) -> Unit,
     onSelectCity: (CityLocation) -> Unit,
     onSearchLocationQueryChanged: (String) -> Unit,
@@ -533,6 +540,7 @@ private fun ThreeScreenShowcaseDeck(
                     ) {
                         NotificationLockScreenContent(
                             uiState = uiState,
+                            liveCountdownFlow = liveCountdownFlow,
                             onMarkAsPrayed = onMarkFeaturedAsPrayed,
                             onSnoozeFiveMinutes = onSnoozeFeaturedFiveMin,
                             onDismissNotification = onDismissNotification,
@@ -555,6 +563,7 @@ private fun ThreeScreenShowcaseDeck(
                     ) {
                         PrayerHomeScreenContent(
                             uiState = uiState,
+                            liveCountdownFlow = liveCountdownFlow,
                             onSelectCity = onSelectCity,
                             onSearchLocationQueryChanged = onSearchLocationQueryChanged,
                             onAddCustomLocation = onAddCustomLocation,
@@ -666,6 +675,7 @@ private fun ThreeScreenShowcaseDeck(
                 ) {
                     NotificationLockScreenContent(
                         uiState = uiState,
+                        liveCountdownFlow = liveCountdownFlow,
                         onMarkAsPrayed = onMarkFeaturedAsPrayed,
                         onSnoozeFiveMinutes = onSnoozeFeaturedFiveMin,
                         onDismissNotification = onDismissNotification,
@@ -688,6 +698,7 @@ private fun ThreeScreenShowcaseDeck(
                 ) {
                     PrayerHomeScreenContent(
                         uiState = uiState,
+                        liveCountdownFlow = liveCountdownFlow,
                         onSelectCity = onSelectCity,
                         onSearchLocationQueryChanged = onSearchLocationQueryChanged,
                         onAddCustomLocation = onAddCustomLocation,

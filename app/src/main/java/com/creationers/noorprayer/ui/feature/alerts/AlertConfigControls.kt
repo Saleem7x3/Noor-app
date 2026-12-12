@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -45,20 +45,58 @@ import com.creationers.noorprayer.ui.theme.withTabularDigits
 @Composable
 internal fun AlertConfigControls(
     canMarkPrayedNow: Boolean,
+    unlockTimeFormatted: String,
+    isSnoozeEnabledNow: Boolean,
     isIshaMissedAfterMidnight: Boolean,
     isWithinAutoJamaahWindow: Boolean,
     activePrayerLabel: String,
     terms: IslamicTerms,
     isTightDisplay: Boolean,
     onMarkAsPrayedWithMode: (Boolean?) -> Unit,
-    onSnoozeFiveMinutes: () -> Unit,
-    onDismissNotification: () -> Unit
+    onSnoozeFiveMinutes: () -> Unit
 ) {
     val colors = NoorTheme.colors
     val haptics = LocalHapticFeedback.current
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (canMarkPrayedNow) {
+        if (!canMarkPrayedNow) {
+            // Classic muted locked button before prayer starts ("Unlocks at 12:15 PM")
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(colors.segmentedTrack)
+                    .clickable {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onMarkAsPrayedWithMode(null)
+                    }
+                    .testTag("notification_mark_as_prayed_button"),
+                contentAlignment = Alignment.Center
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier.padding(horizontal = 14.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = "Locked until prayer starts",
+                        tint = colors.inkTertiary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(7.dp))
+                    AutoSizeSingleLineText(
+                        text = "Unlocks at $unlockTimeFormatted",
+                        style = MaterialTheme.typography.labelLarge.withTabularDigits(),
+                        maxFontSize = if (isTightDisplay) 12.sp else 13.sp,
+                        minFontSize = 10.sp,
+                        color = colors.inkTertiary,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+        } else {
             Button(
                 onClick = { onMarkAsPrayedWithMode(null) },
                 modifier = Modifier
@@ -160,72 +198,37 @@ internal fun AlertConfigControls(
                 }
             }
 
-            AppleHairlineDivider()
-        }
-
-        // Snooze 5m & Dismiss row
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            OutlinedButton(
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onSnoozeFiveMinutes()
-                },
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(0.5.dp, colors.hairlineStrong),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .height(40.dp)
-                    .testTag("notification_snooze_5m_button")
-            ) {
-                Icon(
-                    imageVector = NoorIcons.Snooze,
-                    contentDescription = "Snooze 5 minutes",
-                    tint = colors.inkPrimary,
-                    modifier = Modifier.size(15.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                AutoSizeSingleLineText(
-                    text = "Snooze 5m",
-                    style = MaterialTheme.typography.labelLarge,
-                    maxFontSize = 12.sp,
-                    minFontSize = 9.5.sp,
-                    color = colors.inkPrimary,
-                    fontWeight = FontWeight.Medium
-                )
-            }
-
-            OutlinedButton(
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onDismissNotification()
-                },
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(0.5.dp, colors.hairlineStrong),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .height(40.dp)
-                    .testTag("notification_dismiss_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = "Dismiss notification",
-                    tint = colors.inkSecondary,
-                    modifier = Modifier.size(15.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                AutoSizeSingleLineText(
-                    text = "Dismiss",
-                    style = MaterialTheme.typography.labelLarge,
-                    maxFontSize = 12.sp,
-                    minFontSize = 9.5.sp,
-                    color = colors.inkSecondary,
-                    fontWeight = FontWeight.Medium
-                )
+            if (isSnoozeEnabledNow) {
+                AppleHairlineDivider()
+                OutlinedButton(
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSnoozeFiveMinutes()
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(0.5.dp, colors.hairlineStrong),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(40.dp)
+                        .testTag("notification_snooze_5m_button")
+                ) {
+                    Icon(
+                        imageVector = NoorIcons.Snooze,
+                        contentDescription = "Snooze 5 minutes",
+                        tint = colors.inkPrimary,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    AutoSizeSingleLineText(
+                        text = "Snooze 5m",
+                        style = MaterialTheme.typography.labelLarge,
+                        maxFontSize = 12.sp,
+                        minFontSize = 9.5.sp,
+                        color = colors.inkPrimary,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
             }
         }
     }

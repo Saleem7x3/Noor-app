@@ -21,7 +21,6 @@ import com.creationers.noorprayer.R
 import com.creationers.noorprayer.domain.AppUpdateInfo
 import com.creationers.noorprayer.domain.IslamicTerminologyResolver
 import com.creationers.noorprayer.domain.IslamicTerms
-import com.creationers.noorprayer.domain.NextPrayerEventResolver
 import com.creationers.noorprayer.domain.NextPrayerEventSnapshot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -61,8 +60,9 @@ object PrayerNotificationHelper {
 
     const val EXTRA_OPEN_APP_UPDATE = "com.creationers.noorprayer.EXTRA_OPEN_APP_UPDATE"
 
-    private val tickerScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var activeProgressJob: Job? = null
+    private val previewScope: CoroutineScope by lazy {
+        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    }
 
     @Volatile
     private var activePreviewRingtone: Ringtone? = null
@@ -193,7 +193,7 @@ object PrayerNotificationHelper {
                 ringtone.play()
                 activePreviewRingtone = ringtone
                 onStateChanged(true)
-                previewAutoStopJob = tickerScope.launch {
+                previewAutoStopJob = previewScope.launch {
                     delay(5000L)
                     stopSoundPreview()
                     onStateChanged(false)
@@ -319,12 +319,23 @@ object PrayerNotificationHelper {
         val soundUri = if (isSilent) null else resolveEventSoundUri(context)
 
         val clampedPct = snapshot.progressPercent.coerceIn(0, 100)
-        val countdownStr = formatElapsedSecondsOrHours(snapshot.remainingSeconds)
-        val bodyText = "In $countdownStr · $clampedPct% to ${snapshot.eventLabel}"
-        val subText = if (isSilentWindow) {
-            "Masjid Silent · $clampedPct%"
+        val bodyText = if (snapshot.canMarkCurrentPrayer) {
+            "${snapshot.prayerNameLocalized} window active · ${snapshot.eventLabel} at ${snapshot.targetTimeFormatted}"
         } else {
-            "${snapshot.eventLabel} · $clampedPct%"
+            "Upcoming ${snapshot.prayerNameLocalized} · ${snapshot.eventLabel} at ${snapshot.targetTimeFormatted}"
+        }
+        val subText = if (isSilentWindow) {
+            "Masjid Silent · ${snapshot.eventLabel}"
+        } else {
+            "${snapshot.eventLabel} · ${snapshot.targetTimeFormatted}"
+        }
+
+        val nowEpochMs = System.currentTimeMillis()
+        val isCountdownTargetFuture = snapshot.targetEpochMs > nowEpochMs
+        val chronometerAnchorMs = if (isCountdownTargetFuture) {
+            snapshot.targetEpochMs
+        } else {
+            snapshot.segmentStartEpochMs.coerceAtMost(nowEpochMs)
         }
 
         val builder = NotificationCompat.Builder(context, channelId)
@@ -334,7 +345,7 @@ object PrayerNotificationHelper {
             .setSubText(subText)
             .setProgress(100, clampedPct, false)
             .setShowWhen(true)
-            .setWhen(snapshot.targetEpochMs)
+            .setWhen(chronometerAnchorMs)
             .setUsesChronometer(true)
             .setPriority(if (isSilentWindow) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
@@ -345,7 +356,7 @@ object PrayerNotificationHelper {
             .setAutoCancel(false)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            builder.setChronometerCountDown(true)
+            builder.setChronometerCountDown(isCountdownTargetFuture)
         }
 
         if (isSilent || onlyAlertOnce) {
@@ -430,46 +441,7 @@ object PrayerNotificationHelper {
             snapshot = snapshot,
             onlyAlertOnce = !chimeOnPost
         )
-        val posted = postNotificationIfPermitted(appCtx, notification, NOTIFICATION_ID)
-        if (!posted) return false
-
-        startNextEventProgressTicker(appCtx, snapshot)
-        return true
-    }
-
-    private fun startNextEventProgressTicker(
-        context: Context,
-        initialSnapshot: NextPrayerEventSnapshot
-    ) {
-        val appCtx = context.applicationContext
-        activeProgressJob?.cancel()
-        activeProgressJob = tickerScope.launch {
-            while (true) {
-                delay(30_000L)
-                val nowMs = System.currentTimeMillis()
-                if (nowMs >= initialSnapshot.targetEpochMs) {
-                    break
-                }
-                val (pct, frac, remSec) = NextPrayerEventResolver.computeSegmentProgress(
-                    nowMs = nowMs,
-                    segmentStartEpochMs = initialSnapshot.segmentStartEpochMs,
-                    targetEpochMs = initialSnapshot.targetEpochMs
-                )
-                val updatedSnapshot = initialSnapshot.copy(
-                    progressPercent = pct,
-                    progressFraction = frac,
-                    remainingSeconds = remSec
-                )
-                val updatedNotification = buildNextEventNotification(
-                    context = appCtx,
-                    snapshot = updatedSnapshot,
-                    onlyAlertOnce = true
-                )
-                if (!postNotificationIfPermitted(appCtx, updatedNotification, NOTIFICATION_ID)) {
-                    break
-                }
-            }
-        }
+        return postNotificationIfPermitted(appCtx, notification, NOTIFICATION_ID)
     }
 
     fun postNotificationIfPermitted(
@@ -582,8 +554,6 @@ object PrayerNotificationHelper {
     }
 
     fun cancelNotification(context: Context) {
-        activeProgressJob?.cancel()
-        activeProgressJob = null
         NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
     }
 }

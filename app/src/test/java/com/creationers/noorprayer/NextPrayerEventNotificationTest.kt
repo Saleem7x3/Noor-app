@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
+import com.creationers.noorprayer.data.PrayerItemUiModel
 import com.creationers.noorprayer.domain.AfterPrayedNotificationMode
 import com.creationers.noorprayer.domain.IslamicTerms
 import com.creationers.noorprayer.domain.NextPrayerEventResolver
@@ -351,7 +352,7 @@ class NextPrayerEventNotificationTest {
             PrayerNotificationHelper.getEventSoundMode(context)
         )
 
-        // Active unprayed window notification -> 3 actions (Mark as Prayed, Snooze 5m, Dismiss)
+        val futureBaseMs = System.currentTimeMillis() + 5 * minMs
         val activeSnapshot = NextPrayerEventSnapshot(
             prayerId = "ASR",
             prayerNameLocalized = "Asr",
@@ -359,8 +360,8 @@ class NextPrayerEventNotificationTest {
             isJumuah = false,
             eventType = PrayerEventType.JAMAAH,
             eventLabel = "Jama'ah",
-            segmentStartEpochMs = baseDayMs,
-            targetEpochMs = baseDayMs + 20 * minMs,
+            segmentStartEpochMs = futureBaseMs - 15 * minMs,
+            targetEpochMs = futureBaseMs + 10 * minMs,
             targetTimeFormatted = "04:00 PM",
             progressPercent = 65,
             progressFraction = 0.65f,
@@ -375,10 +376,23 @@ class NextPrayerEventNotificationTest {
         assertEquals(Notification.CATEGORY_REMINDER, activeNotif.category)
         assertEquals(65, activeNotif.extras.getInt(Notification.EXTRA_PROGRESS))
         assertEquals(100, activeNotif.extras.getInt(Notification.EXTRA_PROGRESS_MAX))
+        assertTrue(activeNotif.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
+        assertTrue(activeNotif.extras.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN))
+        assertEquals(activeSnapshot.targetEpochMs, activeNotif.`when`)
         assertEquals(3, activeNotif.actions?.size)
         assertEquals("Mark as Prayed", activeNotif.actions[0].title.toString())
         assertEquals("Snooze 5m", activeNotif.actions[1].title.toString())
         assertEquals("Dismiss", activeNotif.actions[2].title.toString())
+
+        // Elapsed target switches native chronometer to count-up anchored at segmentStartEpochMs
+        val elapsedSnapshot = activeSnapshot.copy(
+            segmentStartEpochMs = baseDayMs,
+            targetEpochMs = baseDayMs + 10 * minMs
+        )
+        val elapsedNotif = PrayerNotificationHelper.buildNextEventNotification(context, elapsedSnapshot)
+        assertTrue(elapsedNotif.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
+        assertFalse(elapsedNotif.extras.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN))
+        assertEquals(elapsedSnapshot.segmentStartEpochMs, elapsedNotif.`when`)
 
         // Waiting for next PST (no active unprayed prayer) -> 2 actions (Snooze 5m, Dismiss)
         val upcomingSnapshot = activeSnapshot.copy(
@@ -442,31 +456,29 @@ class NextPrayerEventNotificationTest {
     }
 
     @Test
-    fun `screen 1 displays single next event headline loading bar and snooze dismiss actions`() {
-        var snoozed = false
-        var dismissed = false
-        val snapshot = NextPrayerEventSnapshot(
-            prayerId = "ASR",
-            prayerNameLocalized = "Asr",
-            dateIso = "2026-12-11",
-            isJumuah = false,
-            eventType = PrayerEventType.ADHAN,
-            eventLabel = "Adhan",
-            segmentStartEpochMs = baseDayMs,
-            targetEpochMs = baseDayMs + 10 * minMs,
-            targetTimeFormatted = "03:40 PM",
-            progressPercent = 40,
-            progressFraction = 0.4f,
-            remainingSeconds = 360,
-            activeUnprayedPrayerId = "ASR",
-            activeUnprayedPrayerName = "Asr",
-            activeUnprayedDateIso = "2026-12-11",
-            isInsideMasjidSilentWindow = false,
-            shouldShowNotification = true
+    fun `screen 1 classic upcoming layout shows times breakdown checkpoint bar locked button and expandable alert armed pill`() {
+        val zuhrUpcoming = PrayerItemUiModel(
+            id = "DHUHR",
+            nameEnglish = "Zuhr",
+            nameArabic = "الظهر",
+            pstMinutes = 12 * 60 + 15,
+            adhanOffsetMinutes = 45,
+            jamaahOffsetMinutes = 30,
+            isPrayed = false,
+            isInJamaah = false,
+            canMarkPrayed = false,
+            isCurrent = false,
+            isNext = true,
+            endMinutes = 15 * 60 + 28,
+            displayEndMinutes = 15 * 60 + 28
         )
         val uiState = PrayerDashboardUiState(
-            nextPrayerEvent = snapshot,
-            isFeaturedPrayerActiveWindow = true
+            featuredPrayer = zuhrUpcoming,
+            isFeaturedPrayerActiveWindow = false,
+            heroHeaderStatusLabel = "UPCOMING PRAYER",
+            heroJamaahPillText = "Jamaat 01:30 PM",
+            lockScreenBlinkItems = listOf("Prayer in 1m 04s", "Azan in 46m 08s", "Jamaat in 1h 16m 07s"),
+            terms = IslamicTerms.SouthAsian
         )
 
         composeTestRule.setContent {
@@ -474,8 +486,7 @@ class NextPrayerEventNotificationTest {
                 NotificationLockScreenContent(
                     uiState = uiState,
                     onMarkAsPrayed = {},
-                    onSnoozeFiveMinutes = { snoozed = true },
-                    onDismissNotification = { dismissed = true },
+                    onSnoozeFiveMinutes = {},
                     onNotificationTriggered = {},
                     modifier = Modifier.verticalScroll(rememberScrollState())
                 )
@@ -486,21 +497,92 @@ class NextPrayerEventNotificationTest {
         composeTestRule.onNodeWithTag("next_event_headline")
             .performScrollTo()
             .assertIsDisplayed()
-            .assertTextContains("Asr Adhan")
+            .assertTextContains("Zuhr")
+        composeTestRule.onNodeWithTag("lock_screen_times_breakdown")
+            .performScrollTo()
+            .assertIsDisplayed()
         composeTestRule.onNodeWithTag("notification_progress_bar")
             .performScrollTo()
             .assertIsDisplayed()
-        composeTestRule.onNodeWithTag("notification_snooze_5m_button")
+        composeTestRule.onNodeWithTag("notification_mark_as_prayed_button")
             .performScrollTo()
             .assertIsDisplayed()
+            .assertTextContains("Unlocks at 12:15 PM")
+        composeTestRule.onNodeWithTag("notification_snooze_5m_button").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("notification_dismiss_button").assertDoesNotExist()
+
+        // Expand Alert Armed pill and verify both Send Test and Post Live Alert actions appear
+        composeTestRule.onNodeWithTag("trigger_system_notification_button")
+            .performScrollTo()
+            .assertTextContains("Alert Armed · Zuhr 12:15 PM")
             .performClick()
-        composeTestRule.onNodeWithTag("notification_dismiss_button")
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("send_test_notification_button")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag("post_live_notification_button")
+            .performScrollTo()
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun `screen 1 classic active layout shows mark prayed and active window snooze`() {
+        var markedPrayed = false
+        var snoozed = false
+        val asrActive = PrayerItemUiModel(
+            id = "ASR",
+            nameEnglish = "Asr",
+            nameArabic = "العصر",
+            pstMinutes = 15 * 60 + 30,
+            adhanOffsetMinutes = 10,
+            jamaahOffsetMinutes = 15,
+            isPrayed = false,
+            isInJamaah = false,
+            canMarkPrayed = true,
+            isCurrent = true,
+            isNext = false,
+            endMinutes = 18 * 60 + 15,
+            displayEndMinutes = 18 * 60 + 15
+        )
+        val uiState = PrayerDashboardUiState(
+            featuredPrayer = asrActive,
+            isFeaturedPrayerActiveWindow = true,
+            isSnoozeEnabled = true,
+            heroHeaderStatusLabel = "CURRENT PRAYER",
+            heroJamaahPillText = "Jama'ah 03:55 PM",
+            notificationProgressFraction = 0.4f
+        )
+
+        composeTestRule.setContent {
+            MyApplicationTheme(darkTheme = false) {
+                NotificationLockScreenContent(
+                    uiState = uiState,
+                    onMarkAsPrayed = { markedPrayed = true },
+                    onSnoozeFiveMinutes = { snoozed = true },
+                    onNotificationTriggered = {},
+                    modifier = Modifier.verticalScroll(rememberScrollState())
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("next_event_headline")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertTextContains("Asr")
+        composeTestRule.onNodeWithTag("notification_mark_as_prayed_button")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertTextContains("Mark Asr Prayed")
+            .performClick()
+        composeTestRule.onNodeWithTag("notification_snooze_5m_button")
             .performScrollTo()
             .assertIsDisplayed()
             .performClick()
         composeTestRule.waitForIdle()
 
+        assertTrue(markedPrayed)
         assertTrue(snoozed)
-        assertTrue(dismissed)
     }
 }

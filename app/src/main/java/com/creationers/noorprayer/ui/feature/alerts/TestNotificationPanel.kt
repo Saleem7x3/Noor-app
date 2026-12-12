@@ -30,7 +30,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -42,10 +41,9 @@ import com.creationers.noorprayer.ui.theme.asMonoPrecision
 
 @Composable
 internal fun TestNotificationPanel(
-    shouldShowNotification: Boolean,
-    eventTitle: String,
+    isAlertArmed: Boolean,
+    armedSummary: String,
     hiddenReason: String?,
-    accentForEvent: Color,
     isExpanded: Boolean,
     onToggleExpanded: () -> Unit,
     onSendTestNotification: () -> Unit,
@@ -72,13 +70,13 @@ internal fun TestNotificationPanel(
                 modifier = Modifier
                     .size(5.dp)
                     .clip(CircleShape)
-                    .background(if (shouldShowNotification) accentForEvent else colors.inkTertiary)
+                    .background(if (isAlertArmed) colors.accentEmerald else colors.inkTertiary)
             )
             AutoSizeSingleLineText(
-                text = if (shouldShowNotification) {
-                    "Live Alert · $eventTitle"
+                text = if (isAlertArmed) {
+                    "Alert Armed · $armedSummary"
                 } else {
-                    "Alert Paused · ${hiddenReason ?: eventTitle}"
+                    "Alert Paused · ${hiddenReason ?: armedSummary}"
                 },
                 style = MaterialTheme.typography.labelSmall.asMonoPrecision(),
                 maxFontSize = 10.5.sp,

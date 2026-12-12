@@ -137,7 +137,7 @@ class MainActivity : ComponentActivity() {
                     locationManager = locationManager
                 )
             )
-            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            val uiState by viewModel.dashboardState.collectAsStateWithLifecycle()
             val coroutineScope = rememberCoroutineScope()
 
             var previewReplayState by remember { mutableStateOf<SettingsPreviewReplayState?>(null) }
@@ -264,6 +264,7 @@ class MainActivity : ComponentActivity() {
                         } else {
                             NoorPrayerAppRoot(
                                 uiState = uiState,
+                                liveCountdownFlow = viewModel.liveCountdownState,
                                 onSetDisplayMode = viewModel::setDisplayMode,
                                 onSelectTab = viewModel::selectTab,
                                 onSelectCity = viewModel::selectCity,

@@ -4,8 +4,6 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -24,17 +22,18 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.creationers.noorprayer.data.PrayerItemUiModel
-import com.creationers.noorprayer.domain.PrayerEventType
 import com.creationers.noorprayer.domain.PrayerTimeCalculator
 import com.creationers.noorprayer.notification.PrayerNotificationHelper
 import com.creationers.noorprayer.ui.feature.home.PrayerTimeConfigDialog
-import com.creationers.noorprayer.ui.theme.NoorTheme
+import com.creationers.noorprayer.viewmodel.LiveCountdownUiState
 import com.creationers.noorprayer.viewmodel.PrayerDashboardUiState
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.abs
 
 @Composable
 fun NotificationLockScreenContent(
     uiState: PrayerDashboardUiState,
+    liveCountdownFlow: StateFlow<LiveCountdownUiState>? = null,
     onMarkAsPrayed: () -> Unit,
     onSnoozeFiveMinutes: () -> Unit,
     onDismissNotification: () -> Unit = {},
@@ -51,29 +50,40 @@ fun NotificationLockScreenContent(
 ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
-    val colors = NoorTheme.colors
     val terms = uiState.terms
     val featuredPrayer = uiState.featuredPrayer
     val nextEvent = uiState.nextPrayerEvent
 
-    val matchingPrayerItem = remember(uiState.prayers, nextEvent?.prayerId, featuredPrayer) {
-        uiState.prayers.firstOrNull { it.id == nextEvent?.prayerId } ?: featuredPrayer
+    val prayerNameEnglish = featuredPrayer?.nameEnglish ?: nextEvent?.prayerNameLocalized ?: "Asr"
+    val prayerNameArabic = featuredPrayer?.nameArabic ?: "العصر"
+    val isFeaturedJumuah = featuredPrayer?.settingsKey == "JUMUAH"
+    val startsTimeFormatted = remember(featuredPrayer?.pstMinutes, nextEvent?.targetTimeFormatted) {
+        featuredPrayer?.let { PrayerTimeCalculator.formatMinutesTo12Hour(it.pstMinutes) }
+            ?: nextEvent?.targetTimeFormatted
+            ?: "12:15 PM"
     }
-    val displayPrayerName = nextEvent?.prayerNameLocalized ?: featuredPrayer?.nameEnglish ?: "Asr"
-    val prayerArabic = matchingPrayerItem?.nameArabic ?: featuredPrayer?.nameArabic ?: "العصر"
-    val eventLabel = nextEvent?.eventLabel ?: "Starts"
-    val eventTargetTime = remember(nextEvent?.targetTimeFormatted, featuredPrayer?.pstMinutes) {
-        nextEvent?.targetTimeFormatted
-            ?: featuredPrayer?.let { PrayerTimeCalculator.formatMinutesTo12Hour(it.pstMinutes) }
-            ?: "04:30 PM"
+    val adhanTimeFormatted = remember(featuredPrayer?.adhanMinutes) {
+        featuredPrayer?.let { PrayerTimeCalculator.formatMinutesTo12Hour(it.adhanMinutes) }
+            ?: "01:00 PM"
     }
-    val eventTitle = nextEvent?.titleText ?: "$displayPrayerName $eventLabel · $eventTargetTime"
+    val endsTimeFormatted = remember(featuredPrayer?.displayEndMinutes, uiState.prayerWindowEndTimeFormatted) {
+        featuredPrayer?.let { PrayerTimeCalculator.formatMinutesTo12Hour(it.displayEndMinutes) }
+            ?: uiState.prayerWindowEndTimeFormatted
+    }
 
-    val canMarkPrayedNow = (nextEvent?.canMarkCurrentPrayer == true) ||
-        (uiState.isFeaturedPrayerActiveWindow && featuredPrayer?.canMarkPrayed == true) ||
+    val jamaahPillText = remember(uiState.heroJamaahPillText, featuredPrayer?.jamaahMinutes, terms, isFeaturedJumuah) {
+        if (uiState.heroJamaahPillText.isNotBlank()) {
+            uiState.heroJamaahPillText
+        } else {
+            val jamaahStr = featuredPrayer?.let { PrayerTimeCalculator.formatMinutesTo12Hour(it.jamaahMinutes) } ?: "01:30 PM"
+            "${terms.congregationLabel(isFeaturedJumuah)} $jamaahStr"
+        }
+    }
+
+    val canMarkPrayedNow = (featuredPrayer?.canMarkPrayed == true) ||
+        uiState.isFeaturedPrayerActiveWindow ||
         uiState.isIshaMissedAfterMidnight
 
-    val activePrayerLabel = nextEvent?.activeUnprayedPrayerName ?: featuredPrayer?.nameEnglish ?: displayPrayerName
     val isWithinAutoJamaahWindow = remember(
         featuredPrayer?.jamaahMinutes,
         uiState.autoJamaahWindowMinutes,
@@ -84,24 +94,12 @@ fun NotificationLockScreenContent(
             abs(uiState.currentClockMinutesNow - featuredPrayer.jamaahMinutes) <= uiState.autoJamaahWindowMinutes
     }
 
+    val armedSummary = "$prayerNameEnglish $startsTimeFormatted"
+    val eventTitle = nextEvent?.titleText ?: armedSummary
+    val isAlertArmed = nextEvent?.hiddenReason.isNullOrBlank()
+
     var showHijriStepper by remember { mutableStateOf(false) }
     var isAlertPillExpanded by remember { mutableStateOf(false) }
-
-    val targetFraction = (nextEvent?.progressFraction ?: 0f).coerceIn(0f, 1f)
-    val animatedProgress by animateFloatAsState(
-        targetValue = targetFraction,
-        animationSpec = tween(durationMillis = 450),
-        label = "next_event_loading_bar"
-    )
-    val displayPct = (animatedProgress * 100f).toInt().coerceIn(0, 100)
-    val countdownText = remember(nextEvent?.remainingSeconds, uiState.heroCountdownSubtitleText) {
-        if (nextEvent != null) {
-            "In ${PrayerNotificationHelper.formatElapsedSecondsOrHours(nextEvent.remainingSeconds)}"
-        } else {
-            uiState.heroCountdownSubtitleText
-        }
-    }
-
     var pendingTestNotificationRequest by remember { mutableStateOf(false) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -172,13 +170,6 @@ fun NotificationLockScreenContent(
         }
     }
 
-    val accentForEvent = when (nextEvent?.eventType) {
-        PrayerEventType.JAMAAH -> colors.accentEmerald
-        PrayerEventType.PET -> colors.accentGold
-        PrayerEventType.ADHAN -> colors.accentGold
-        else -> colors.accentGold
-    }
-
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
@@ -197,44 +188,57 @@ fun NotificationLockScreenContent(
                 showHijriStepper = showHijriStepper,
                 onToggleHijriStepper = { showHijriStepper = !showHijriStepper },
                 onUpdateHijriOffset = onUpdateHijriOffset,
-                currentTimeFormatted = uiState.currentTimeFormatted,
-                currentClockSeconds = uiState.currentClockSeconds,
+                fallbackTimeFormatted = uiState.currentTimeFormatted,
+                fallbackClockSeconds = uiState.currentClockSeconds,
+                liveCountdownFlow = liveCountdownFlow,
                 dayAndDateBadgeText = uiState.dayAndDateBadgeText,
                 selectedCityName = uiState.selectedCity.name,
                 isTightDisplay = isTightDisplay
             )
 
             LockPreviewCard(
-                displayPrayerName = displayPrayerName,
-                prayerArabic = prayerArabic,
-                eventLabel = eventLabel,
-                eventTargetTime = eventTargetTime,
-                hiddenNotice = nextEvent?.hiddenReason,
-                countdownText = countdownText,
-                animatedProgress = animatedProgress,
-                displayPct = displayPct,
-                accentForEvent = accentForEvent,
+                headerStatusLabel = uiState.heroHeaderStatusLabel,
+                jamaahPillText = jamaahPillText,
+                prayerNameEnglish = prayerNameEnglish,
+                prayerNameArabic = prayerNameArabic,
+                startsTimeFormatted = startsTimeFormatted,
+                adhanLabelUpper = terms.adhanUpper,
+                adhanTimeFormatted = adhanTimeFormatted,
+                endsTimeFormatted = endsTimeFormatted,
+                adhanCheckpointLabel = terms.adhan,
+                jamaahCheckpointLabel = terms.congregationLabel(isFeaturedJumuah),
+                adhanCheckpointFraction = uiState.adhanCheckpointFraction,
+                jamaahCheckpointFraction = uiState.jamaahCheckpointFraction,
+                isFeaturedPrayerActiveWindow = uiState.isFeaturedPrayerActiveWindow,
+                isIshaMissedAfterMidnight = uiState.isIshaMissedAfterMidnight,
+                fallbackUrgentEndOfWindow = uiState.isUrgentEndOfWindow,
+                fallbackSnoozeEnabled = uiState.isSnoozeEnabled,
+                fallbackBlinkItems = uiState.lockScreenBlinkItems,
+                fallbackCountdownText = uiState.heroCountdownSubtitleText,
+                fallbackProgressFraction = uiState.notificationProgressFraction,
+                liveCountdownFlow = liveCountdownFlow,
                 isTightDisplay = isTightDisplay,
-                onEditPrayerTimes = { matchingPrayerItem?.let { onEditJamaahClicked(it) } }
-            ) {
+                onEditPrayerTimes = { featuredPrayer?.let { onEditJamaahClicked(it) } },
+                onToggleCountdownMode = onToggleCountdownMode
+            ) { isSnoozeEnabledNow ->
                 AlertConfigControls(
                     canMarkPrayedNow = canMarkPrayedNow,
+                    unlockTimeFormatted = startsTimeFormatted,
+                    isSnoozeEnabledNow = isSnoozeEnabledNow,
                     isIshaMissedAfterMidnight = uiState.isIshaMissedAfterMidnight,
                     isWithinAutoJamaahWindow = isWithinAutoJamaahWindow,
-                    activePrayerLabel = activePrayerLabel,
+                    activePrayerLabel = prayerNameEnglish,
                     terms = terms,
                     isTightDisplay = isTightDisplay,
                     onMarkAsPrayedWithMode = onMarkAsPrayedWithMode,
-                    onSnoozeFiveMinutes = onSnoozeFiveMinutes,
-                    onDismissNotification = onDismissNotification
+                    onSnoozeFiveMinutes = onSnoozeFiveMinutes
                 )
             }
 
             TestNotificationPanel(
-                shouldShowNotification = nextEvent?.shouldShowNotification == true,
-                eventTitle = eventTitle,
+                isAlertArmed = isAlertArmed,
+                armedSummary = armedSummary,
                 hiddenReason = nextEvent?.hiddenReason,
-                accentForEvent = accentForEvent,
                 isExpanded = isAlertPillExpanded,
                 onToggleExpanded = { isAlertPillExpanded = !isAlertPillExpanded },
                 onSendTestNotification = sendRealTestNotification,

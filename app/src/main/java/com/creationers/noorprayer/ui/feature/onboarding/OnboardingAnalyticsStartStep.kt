@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.creationers.noorprayer.domain.usecase.OnboardingCatchUpContext
 import com.creationers.noorprayer.ui.components.AppleHairlineDivider
 import com.creationers.noorprayer.ui.components.SwissInsetGroup
 import com.creationers.noorprayer.ui.components.SwissSectionLabel

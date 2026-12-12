@@ -64,9 +64,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.creationers.noorprayer.domain.CityLocation
-import com.creationers.noorprayer.domain.IslamicTerms
 import com.creationers.noorprayer.domain.PrayerCalculationConfig
-import com.creationers.noorprayer.domain.PrayerTimeCalculator
+import com.creationers.noorprayer.domain.usecase.PrayerCatchUpUseCase
 import com.creationers.noorprayer.ui.components.AppleHairlineDivider
 import com.creationers.noorprayer.ui.components.AutoSizeSingleLineText
 import com.creationers.noorprayer.ui.theme.IbmPlexMonoFontFamily
@@ -74,26 +73,6 @@ import com.creationers.noorprayer.ui.theme.NoorTheme
 import com.creationers.noorprayer.ui.theme.arabicCalligraphyStyle
 import com.creationers.noorprayer.viewmodel.OnboardingCatchUpChoice
 import com.creationers.noorprayer.viewmodel.PrayerDashboardUiState
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Locale
-
-@Immutable
-internal data class OnboardingCatchUpPrayerRow(
-    val prayerId: String,
-    val nameEnglish: String,
-    val nameArabic: String,
-    val pstMinutes: Int
-)
-
-@Immutable
-internal data class OnboardingCatchUpContext(
-    val targetDateIso: String,
-    val isPastMidnightYesterdayMode: Boolean,
-    val heading: String,
-    val subtitle: String,
-    val prayers: List<OnboardingCatchUpPrayerRow>
-)
 
 @Composable
 fun OnboardingScreenContent(
@@ -174,8 +153,9 @@ fun OnboardingScreenContent(
         }
     }
 
+    val catchUpUseCase = remember { PrayerCatchUpUseCase() }
     val catchUpContext = remember(uiState.selectedCity, uiState.calculationConfig, uiState.terms, currentStep) {
-        computeOnboardingCatchUpContext(uiState.selectedCity, uiState.calculationConfig, uiState.terms)
+        catchUpUseCase.computeCatchUpContext(uiState.selectedCity, uiState.calculationConfig, uiState.terms)
     }
 
     Box(
@@ -420,70 +400,4 @@ internal fun OnboardingStepHeader(
             color = colors.inkSecondary
         )
     }
-}
-
-internal fun computeOnboardingCatchUpContext(
-    city: CityLocation,
-    config: PrayerCalculationConfig,
-    terms: IslamicTerms
-): OnboardingCatchUpContext {
-    val cityTz = PrayerTimeCalculator.getTimeZoneForCity(city)
-    val nowCal = Calendar.getInstance(cityTz)
-    val nowMinutes = nowCal.get(Calendar.HOUR_OF_DAY) * 60 + nowCal.get(Calendar.MINUTE)
-    val todayCalc = PrayerTimeCalculator.calculateDailyPrayers(city, nowCal, config)
-    val dateFormatter = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = cityTz }
-    val friendlyFormatter = SimpleDateFormat("EEEE, d MMM", Locale.US).apply { timeZone = cityTz }
-
-    val isPastMidnightBeforeFajr = nowMinutes < todayCalc.fajrMinutes
-    if (isPastMidnightBeforeFajr) {
-        val yesterdayCal = (nowCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -1) }
-        val yesterdayCalc = PrayerTimeCalculator.calculateDailyPrayers(city, yesterdayCal, config)
-        val isYesterdayFriday = yesterdayCal.get(Calendar.DAY_OF_WEEK) == Calendar.FRIDAY
-        val yesterdayIso = dateFormatter.format(yesterdayCal.time)
-        val friendlyDate = friendlyFormatter.format(yesterdayCal.time)
-
-        return OnboardingCatchUpContext(
-            targetDateIso = yesterdayIso,
-            isPastMidnightYesterdayMode = true,
-            heading = "Log Yesterday's Prayers",
-            subtitle = "It's past midnight before Fajr — record Fajr through Isha for $friendlyDate before the new day begins.",
-            prayers = listOf(
-                OnboardingCatchUpPrayerRow("FAJR", "Fajr", "الفجر", yesterdayCalc.fajrMinutes),
-                OnboardingCatchUpPrayerRow(
-                    "DHUHR",
-                    if (isYesterdayFriday) terms.jumuah else terms.dhuhr,
-                    if (isYesterdayFriday) "الجمعة" else "الظهر",
-                    yesterdayCalc.dhuhrMinutes
-                ),
-                OnboardingCatchUpPrayerRow("ASR", "Asr", "العصر", yesterdayCalc.asrMinutes),
-                OnboardingCatchUpPrayerRow("MAGHRIB", "Maghrib", "المغرب", yesterdayCalc.maghribMinutes),
-                OnboardingCatchUpPrayerRow("ISHA", "Isha", "العشاء", yesterdayCalc.ishaMinutes)
-            )
-        )
-    }
-
-    val isTodayFriday = nowCal.get(Calendar.DAY_OF_WEEK) == Calendar.FRIDAY
-    val todayIso = dateFormatter.format(nowCal.time)
-    val friendlyDate = friendlyFormatter.format(nowCal.time)
-    val allToday = listOf(
-        OnboardingCatchUpPrayerRow("FAJR", "Fajr", "الفجر", todayCalc.fajrMinutes),
-        OnboardingCatchUpPrayerRow(
-            "DHUHR",
-            if (isTodayFriday) terms.jumuah else terms.dhuhr,
-            if (isTodayFriday) "الجمعة" else "الظهر",
-            todayCalc.dhuhrMinutes
-        ),
-        OnboardingCatchUpPrayerRow("ASR", "Asr", "العصر", todayCalc.asrMinutes),
-        OnboardingCatchUpPrayerRow("MAGHRIB", "Maghrib", "المغرب", todayCalc.maghribMinutes),
-        OnboardingCatchUpPrayerRow("ISHA", "Isha", "العشاء", todayCalc.ishaMinutes)
-    )
-    val passedToday = allToday.filter { it.pstMinutes <= nowMinutes }
-
-    return OnboardingCatchUpContext(
-        targetDateIso = todayIso,
-        isPastMidnightYesterdayMode = false,
-        heading = "Today's Prayers So Far",
-        subtitle = "Mark any prayers that have already started on $friendlyDate as ${terms.jamaah}, Solo, Qaza, or Missed.",
-        prayers = passedToday
-    )
 }

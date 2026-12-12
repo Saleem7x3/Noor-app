@@ -51,12 +51,15 @@ import com.creationers.noorprayer.ui.components.appleSpringClickable
 import com.creationers.noorprayer.ui.theme.AppThemeMode
 import com.creationers.noorprayer.ui.theme.NoorTheme
 import com.creationers.noorprayer.ui.theme.arabicCalligraphyStyle
+import com.creationers.noorprayer.viewmodel.LiveCountdownUiState
 import com.creationers.noorprayer.viewmodel.PrayerDashboardUiState
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.abs
 
 @Composable
 fun PrayerHomeScreenContent(
     uiState: PrayerDashboardUiState,
+    liveCountdownFlow: StateFlow<LiveCountdownUiState>? = null,
     onSelectCity: (CityLocation) -> Unit,
     onSearchLocationQueryChanged: (String) -> Unit,
     onAddCustomLocation: (String, String, Double, Double) -> Unit,
@@ -172,11 +175,12 @@ fun PrayerHomeScreenContent(
             // 2. Switchable Hero Presentation: Wave Card (Default) <-> Minimal Editorial Open
             HomeHeroSection(
                 uiState = uiState,
+                liveCountdownFlow = liveCountdownFlow,
                 featuredPrayer = featuredPrayer,
                 featuredAdhan = featuredAdhan,
                 featuredJamaah = featuredJamaah,
                 featuredEnd = featuredEnd,
-                heroProgressFraction = heroProgressFraction,
+                fallbackHeroProgressFraction = heroProgressFraction,
                 isTightDisplay = isTightDisplay,
                 onEditJamaahClicked = onEditJamaahClicked,
                 onRequestMarkLateIsha = { pendingCompletionPrayer = it }
