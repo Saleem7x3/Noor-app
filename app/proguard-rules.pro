@@ -1,21 +1,52 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# Noor Prayer R8 / ProGuard Rules (com.creationers.noorprayer)
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Preserve source file & line numbers for readable stack traces in release crash reports
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# ==============================================================================
+# 1. Android Entry Points, BroadcastReceivers & Dynamic Launcher Activity Aliases
+# ==============================================================================
+-keep public class com.creationers.noorprayer.MainActivity { *; }
+-keep public class com.creationers.noorprayer.notification.PrayerAlarmReceiver { *; }
+-keep public class com.creationers.noorprayer.notification.ExactPrayerAlarmScheduler { *; }
+-keep public class com.creationers.noorprayer.notification.PrayerNotificationHelper { *; }
+-keep public class com.creationers.noorprayer.domain.LauncherIconManager { *; }
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# ==============================================================================
+# 2. Room Database, Entities, DAOs & KSP-Generated Implementations
+# ==============================================================================
+-keep class * extends androidx.room.RoomDatabase
+-dontwarn androidx.room.paging.**
+-keep @androidx.room.Entity class com.creationers.noorprayer.data.** { *; }
+-keep @androidx.room.Dao interface com.creationers.noorprayer.data.** { *; }
+-keep class com.creationers.noorprayer.data.*_Impl { *; }
+-keep class com.creationers.noorprayer.data.AppDatabase* { *; }
+
+# ==============================================================================
+# 3. Jetpack DataStore Preferences
+# ==============================================================================
+-keep class androidx.datastore.preferences.** { *; }
+-keepclassmembers class * extends androidx.datastore.preferences.protobuf.GeneratedMessageLite {
+    <fields>;
+}
+
+# ==============================================================================
+# 4. Persisted Enums & Domain Models (Keep Enum Names for DataStore / Intent Extras)
+# ==============================================================================
+-keepclassmembers enum com.creationers.noorprayer.** {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}
+-keep enum com.creationers.noorprayer.domain.** { *; }
+-keep enum com.creationers.noorprayer.ui.theme.** { *; }
+-keep enum com.creationers.noorprayer.notification.** { *; }
+-keep class com.creationers.noorprayer.data.AlarmLoopRuntimeState { *; }
+-keep class com.creationers.noorprayer.data.PrayerItemUiModel { *; }
+
+# ==============================================================================
+# 5. Kotlin Metadata, Coroutines & Play Services Location
+# ==============================================================================
+-keep class kotlin.Metadata { *; }
+-dontwarn kotlinx.coroutines.debug.**
+-dontwarn com.google.android.gms.**

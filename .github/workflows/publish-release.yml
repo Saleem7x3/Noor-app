@@ -1,12 +1,13 @@
-name: Publish APK to GitHub Releases
+name: Build & Publish Noor Prayer Release
 
 on:
   push:
+    tags:
+      - 'v*.*.*'
+  pull_request:
     branches:
       - main
       - master
-    paths:
-      - 'release/*.apk'
   workflow_dispatch:
     inputs:
       release_tag:
@@ -22,22 +23,17 @@ on:
         required: false
         default: false
         type: boolean
-      clean_release_folder:
-        description: 'Remove .apk files from /release after uploading to GitHub Releases'
-        required: false
-        default: false
-        type: boolean
 
 permissions:
   contents: write
 
 concurrency:
-  group: publish-apk-release-${{ github.ref }}
+  group: noor-prayer-release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  publish-release:
-    name: Publish /release APK to GitHub Releases
+  build-and-release:
+    name: Test, Build & Publish APK
     runs-on: ubuntu-latest
 
     steps:
@@ -46,39 +42,45 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Locate APK artifacts and resolve release metadata
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x ./gradlew
+
+      - name: Run unit and Robolectric tests
+        run: ./gradlew :app:testDebugUnitTest --stacktrace
+
+      - name: Detect signing secrets and resolve metadata
         id: meta
         shell: bash
         env:
           INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
           INPUT_RELEASE_NAME: ${{ inputs.release_name }}
+          HAS_KEYSTORE: ${{ secrets.KEYSTORE_BASE64 != '' }}
+          HAS_STORE_PASS: ${{ secrets.STORE_PASSWORD != '' }}
+          HAS_KEY_ALIAS: ${{ secrets.KEY_ALIAS != '' }}
+          HAS_KEY_PASS: ${{ secrets.KEY_PASSWORD != '' }}
         run: |
           set -euo pipefail
 
-          # Extract versionName and versionCode from app/build.gradle.kts
           VERSION_NAME=$(grep -E 'versionName\s*=' app/build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
           VERSION_CODE=$(grep -E 'versionCode\s*=' app/build.gradle.kts | head -n 1 | sed -E 's/[^0-9]*([0-9]+).*/\1/')
           VERSION_NAME="${VERSION_NAME:-1.0}"
           VERSION_CODE="${VERSION_CODE:-1}"
 
-          # Resolve primary APK from /release
-          mkdir -p dist-release
-          APK_SOURCE=""
-          if [ -f "release/NoorPrayer-debug.apk" ]; then
-            APK_SOURCE="release/NoorPrayer-debug.apk"
-          elif [ -f "release/app-debug.apk" ]; then
-            APK_SOURCE="release/app-debug.apk"
-          else
-            APK_SOURCE=$(find release -maxdepth 1 -type f -name '*.apk' | head -n 1 || true)
-          fi
-
-          if [ -z "$APK_SOURCE" ] || [ ! -f "$APK_SOURCE" ]; then
-            echo "::error::No .apk file found in release/ directory."
-            exit 1
-          fi
-
-          # Determine tag and display name
-          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] && [ -n "${INPUT_RELEASE_TAG}" ]; then
+          if [ "${GITHUB_EVENT_NAME}" = "push" ] && [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          elif [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] && [ -n "${INPUT_RELEASE_TAG}" ]; then
             TAG="${INPUT_RELEASE_TAG}"
           else
             SHORT_SHA=$(git rev-parse --short HEAD)
@@ -91,20 +93,124 @@ jobs:
             RELEASE_NAME="Noor Prayer ${TAG}"
           fi
 
-          ASSET_NAME="NoorPrayer-${TAG}.apk"
-          cp "$APK_SOURCE" "dist-release/${ASSET_NAME}"
+          SIGNED="false"
+          if [ "${HAS_KEYSTORE}" = "true" ] && [ "${HAS_STORE_PASS}" = "true" ] && [ "${HAS_KEY_ALIAS}" = "true" ] && [ "${HAS_KEY_PASS}" = "true" ]; then
+            SIGNED="true"
+          fi
 
-          # Generate SHA-256 checksum for download verification
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "release_name=${RELEASE_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "signed=${SIGNED}" >> "$GITHUB_OUTPUT"
+
+      - name: Build signed release APK (R8 minified)
+        id: build_signed
+        if: ${{ steps.meta.outputs.signed == 'true' }}
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist-release
+
+          RELEASE_KS="${RUNNER_TEMP}/noor-upload-key.jks"
+          echo "${KEYSTORE_BASE64}" | base64 --decode > "${RELEASE_KS}"
+
+          if [ "${KEY_ALIAS}" = "upload" ]; then
+            KEYSTORE_PATH="${RELEASE_KS}" \
+            STORE_PASSWORD="${STORE_PASSWORD}" \
+            KEY_PASSWORD="${KEY_PASSWORD}" \
+            ./gradlew :app:assembleRelease --stacktrace
+            APK_SRC="app/build/outputs/apk/release/app-release.apk"
+          else
+            # Assemble R8 release with a temporary build keystore matching Gradle's alias, then re-sign with KEY_ALIAS
+            TEMP_KS="${RUNNER_TEMP}/ci-temp-upload.jks"
+            keytool -genkeypair -v \
+              -keystore "${TEMP_KS}" \
+              -alias upload \
+              -keyalg RSA -keysize 2048 -validity 1 \
+              -storepass tempstorepass -keypass tempkeypass \
+              -dname "CN=CI Temp, OU=Build, O=NoorPrayer, C=US" >/dev/null 2>&1
+
+            KEYSTORE_PATH="${TEMP_KS}" \
+            STORE_PASSWORD="tempstorepass" \
+            KEY_PASSWORD="tempkeypass" \
+            ./gradlew :app:assembleRelease --stacktrace
+
+            BUILD_TOOLS_DIR=$(ls -d "${ANDROID_SDK_ROOT:-${ANDROID_HOME}}/build-tools/"* | sort -V | tail -n 1)
+            RAW_APK="app/build/outputs/apk/release/app-release.apk"
+            ALIGNED_APK="${RUNNER_TEMP}/app-release-aligned.apk"
+            SIGNED_APK="${RUNNER_TEMP}/app-release-signed.apk"
+
+            "${BUILD_TOOLS_DIR}/zipalign" -f -p 4 "${RAW_APK}" "${ALIGNED_APK}"
+            "${BUILD_TOOLS_DIR}/apksigner" sign \
+              --ks "${RELEASE_KS}" \
+              --ks-key-alias "${KEY_ALIAS}" \
+              --ks-pass env:STORE_PASSWORD \
+              --key-pass env:KEY_PASSWORD \
+              --out "${SIGNED_APK}" \
+              "${ALIGNED_APK}"
+            "${BUILD_TOOLS_DIR}/apksigner" verify --verbose "${SIGNED_APK}"
+            APK_SRC="${SIGNED_APK}"
+          fi
+
+          ASSET_NAME="NoorPrayer-${{ steps.meta.outputs.tag }}.apk"
+          cp "${APK_SRC}" "dist-release/${ASSET_NAME}"
+          echo "asset_name=${ASSET_NAME}" >> "$GITHUB_OUTPUT"
+          echo "build_kind=Signed Release (R8 Minified)" >> "$GITHUB_OUTPUT"
+
+      - name: Fallback debug build when signing secrets are absent
+        id: build_fallback
+        if: ${{ steps.meta.outputs.signed != 'true' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist-release
+
+          # Generate an ephemeral local debug keystore if absent so debugConfig resolves cleanly
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -alias androiddebugkey \
+              -keyalg RSA -keysize 2048 -validity 365 \
+              -storepass android -keypass android \
+              -dname "CN=Android Debug, O=Android, C=US" >/dev/null 2>&1
+          fi
+
+          ./gradlew :app:assembleDebug --stacktrace
+          ASSET_NAME="NoorPrayer-${{ steps.meta.outputs.tag }}-debug.apk"
+          cp "app/build/outputs/apk/debug/app-debug.apk" "dist-release/${ASSET_NAME}"
+          echo "asset_name=${ASSET_NAME}" >> "$GITHUB_OUTPUT"
+          echo "build_kind=Fallback Debug (Signing secrets not configured)" >> "$GITHUB_OUTPUT"
+
+      - name: Clean up temporary keystores
+        if: always()
+        shell: bash
+        run: rm -f "${RUNNER_TEMP}/noor-upload-key.jks" "${RUNNER_TEMP}/ci-temp-upload.jks" "${RUNNER_TEMP}/app-release-aligned.apk" "${RUNNER_TEMP}/app-release-signed.apk"
+
+      - name: Generate SHA-256 checksums and release notes
+        id: package
+        shell: bash
+        env:
+          ASSET_NAME: ${{ steps.build_signed.outputs.asset_name || steps.build_fallback.outputs.asset_name }}
+          BUILD_KIND: ${{ steps.build_signed.outputs.build_kind || steps.build_fallback.outputs.build_kind }}
+        run: |
+          set -euo pipefail
+
           (cd dist-release && sha256sum "${ASSET_NAME}" > SHA256SUMS.txt)
           APK_SIZE=$(du -h "dist-release/${ASSET_NAME}" | awk '{print $1}')
           APK_SHA256=$(awk '{print $1}' dist-release/SHA256SUMS.txt)
 
-          # Extract Latest Build Highlights from release/README.md if present
           HIGHLIGHTS_FILE="dist-release/RELEASE_NOTES.md"
           cat <<EOF > "$HIGHLIGHTS_FILE"
           ## Noor Prayer Android APK
 
-          - **Version**: \`${VERSION_NAME}\` (code \`${VERSION_CODE}\`)
+          - **Version**: \`${{ steps.meta.outputs.version_name }}\` (code \`${{ steps.meta.outputs.version_code }}\`)
+          - **Build**: ${BUILD_KIND}
           - **Artifact**: \`${ASSET_NAME}\` (${APK_SIZE})
           - **SHA-256**: \`${APK_SHA256}\`
 
@@ -122,48 +228,43 @@ jobs:
           3. Grant **Notifications** and **Alarms & Reminders** permissions for on-time prayer alerts, and verify anytime via **Settings → Send Test**.
           EOF
 
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "release_name=${RELEASE_NAME}" >> "$GITHUB_OUTPUT"
-          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
-          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
           echo "asset_name=${ASSET_NAME}" >> "$GITHUB_OUTPUT"
           echo "apk_size=${APK_SIZE}" >> "$GITHUB_OUTPUT"
           echo "apk_sha256=${APK_SHA256}" >> "$GITHUB_OUTPUT"
+          echo "build_kind=${BUILD_KIND}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload build artifact on pull requests
+        if: ${{ github.event_name == 'pull_request' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.asset_name }}
+          path: |
+            dist-release/${{ steps.package.outputs.asset_name }}
+            dist-release/SHA256SUMS.txt
+          retention-days: 7
 
       - name: Create GitHub Release and upload APK
         id: release
+        if: ${{ github.event_name != 'pull_request' }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: ${{ steps.meta.outputs.release_name }}
-          prerelease: ${{ inputs.prerelease == true }}
-          make_latest: ${{ inputs.prerelease != true }}
+          prerelease: ${{ inputs.prerelease == true || steps.meta.outputs.signed != 'true' }}
+          make_latest: ${{ inputs.prerelease != true && steps.meta.outputs.signed == 'true' }}
           generate_release_notes: true
           fail_on_unmatched_files: true
           body_path: dist-release/RELEASE_NOTES.md
           files: |
-            dist-release/${{ steps.meta.outputs.asset_name }}
+            dist-release/${{ steps.package.outputs.asset_name }}
             dist-release/SHA256SUMS.txt
-
-      - name: Optionally remove uploaded APKs from /release
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.clean_release_folder == true }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          if ls release/*.apk >/dev/null 2>&1; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git rm -f release/*.apk
-            git commit -m "chore(release): move APKs to GitHub Release ${{ steps.meta.outputs.tag }} [skip ci]"
-            git push
-          fi
 
       - name: Write workflow summary
         shell: bash
         run: |
           cat <<EOF >> "$GITHUB_STEP_SUMMARY"
-          ### Published Noor Prayer APK
-          - **Release**: [${{ steps.meta.outputs.release_name }}](${{ steps.release.outputs.url }})
-          - **Asset**: \`${{ steps.meta.outputs.asset_name }}\` (${{ steps.meta.outputs.apk_size }})
-          - **SHA-256**: \`${{ steps.meta.outputs.apk_sha256 }}\`
+          ### Noor Prayer CI Build Summary
+          - **Build**: ${{ steps.package.outputs.build_kind }}
+          - **Asset**: \`${{ steps.package.outputs.asset_name }}\` (${{ steps.package.outputs.apk_size }})
+          - **SHA-256**: \`${{ steps.package.outputs.apk_sha256 }}\`
           EOF

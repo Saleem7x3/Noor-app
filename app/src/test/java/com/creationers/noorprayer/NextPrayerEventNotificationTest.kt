@@ -1,0 +1,506 @@
+package com.creationers.noorprayer
+
+import android.app.Notification
+import android.content.Context
+import android.media.RingtoneManager
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.core.app.ApplicationProvider
+import com.creationers.noorprayer.domain.AfterPrayedNotificationMode
+import com.creationers.noorprayer.domain.IslamicTerms
+import com.creationers.noorprayer.domain.NextPrayerEventResolver
+import com.creationers.noorprayer.domain.NextPrayerEventSnapshot
+import com.creationers.noorprayer.domain.PrayerEventType
+import com.creationers.noorprayer.domain.PrayerWindowSchedule
+import com.creationers.noorprayer.notification.PrayerNotificationHelper
+import com.creationers.noorprayer.ui.screens.ArchitectureBlueprintScreenContent
+import com.creationers.noorprayer.ui.screens.NotificationLockScreenContent
+import com.creationers.noorprayer.ui.theme.MyApplicationTheme
+import com.creationers.noorprayer.viewmodel.PrayerDashboardUiState
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.util.TimeZone
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class NextPrayerEventNotificationTest {
+
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    private lateinit var context: Context
+    private val utcZone: TimeZone = TimeZone.getTimeZone("UTC")
+    private val baseDayMs = 1_770_000_000_000L // Deterministic UTC epoch anchor
+    private val minMs = 60_000L
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        context.getSharedPreferences(PrayerNotificationHelper.PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
+    }
+
+    private fun sampleDaySchedules(
+        dhuhrPrayed: Boolean = false,
+        dhuhrPrayedAtMs: Long = 0L,
+        isFriday: Boolean = false
+    ): List<PrayerWindowSchedule> {
+        val dhuhrPst = baseDayMs + 12 * 60 * minMs
+        val dhuhrAdhan = dhuhrPst + 10 * minMs
+        val dhuhrJamaah = dhuhrAdhan + 20 * minMs
+        val dhuhrPet = baseDayMs + 15 * 60 * minMs
+
+        val asrPst = baseDayMs + 15 * 60 * minMs + 30 * minMs
+        val asrAdhan = asrPst + 10 * minMs
+        val asrJamaah = asrAdhan + 15 * minMs
+        val asrPet = baseDayMs + 18 * 60 * minMs
+
+        val maghribPst = baseDayMs + 18 * 60 * minMs + 15 * minMs
+        val maghribAdhan = maghribPst // Zero-length PST -> Adhan gap (Maghrib)
+        val maghribJamaah = maghribAdhan + 10 * minMs
+        val maghribPet = baseDayMs + 19 * 60 * minMs + 30 * minMs
+
+        return listOf(
+            PrayerWindowSchedule(
+                prayerId = "DHUHR",
+                dateIso = "2026-12-11",
+                isFriday = isFriday,
+                pstEpochMs = dhuhrPst,
+                adhanEpochMs = dhuhrAdhan,
+                jamaahEpochMs = dhuhrJamaah,
+                petEpochMs = dhuhrPet,
+                isPrayed = dhuhrPrayed,
+                prayedAtEpochMs = dhuhrPrayedAtMs
+            ),
+            PrayerWindowSchedule(
+                prayerId = "ASR",
+                dateIso = "2026-12-11",
+                isFriday = isFriday,
+                pstEpochMs = asrPst,
+                adhanEpochMs = asrAdhan,
+                jamaahEpochMs = asrJamaah,
+                petEpochMs = asrPet,
+                isPrayed = false
+            ),
+            PrayerWindowSchedule(
+                prayerId = "MAGHRIB",
+                dateIso = "2026-12-11",
+                isFriday = isFriday,
+                pstEpochMs = maghribPst,
+                adhanEpochMs = maghribAdhan,
+                jamaahEpochMs = maghribJamaah,
+                petEpochMs = maghribPet,
+                isPrayed = false
+            )
+        )
+    }
+
+    @Test
+    fun `resolver steps sequentially through PST Adhan Jamaah and PET with exact loading percentages`() {
+        val schedules = sampleDaySchedules()
+        val dhuhr = schedules[0]
+
+        // 1. Before Dhuhr PST -> targets DHUHR PST
+        val beforePst = NextPrayerEventResolver.resolve(
+            nowMs = dhuhr.pstEpochMs - 30 * minMs,
+            schedules = schedules,
+            terms = IslamicTerms.International,
+            timeZone = utcZone
+        )
+        assertNotNull(beforePst)
+        assertEquals("DHUHR", beforePst!!.prayerId)
+        assertEquals(PrayerEventType.PST, beforePst.eventType)
+        assertEquals("Starts", beforePst.eventLabel)
+        assertEquals(50, beforePst.progressPercent) // Default 60m lead window -> 30m left = 50%
+        assertFalse(beforePst.canMarkCurrentPrayer)
+        assertTrue(beforePst.shouldShowNotification)
+
+        // 2. Halfway between PST and Adhan (5m into 10m gap) -> ADHAN at 50%
+        val midAdhan = NextPrayerEventResolver.resolve(
+            nowMs = dhuhr.pstEpochMs + 5 * minMs,
+            schedules = schedules,
+            terms = IslamicTerms.International,
+            timeZone = utcZone
+        )
+        assertNotNull(midAdhan)
+        assertEquals(PrayerEventType.ADHAN, midAdhan!!.eventType)
+        assertEquals("Adhan", midAdhan.eventLabel)
+        assertEquals(50, midAdhan.progressPercent)
+        assertTrue(midAdhan.canMarkCurrentPrayer)
+        assertEquals("DHUHR", midAdhan.activeUnprayedPrayerId)
+
+        // 3. Halfway between Adhan and Jama'ah (10m into 20m gap) -> JAMAAH at 50%
+        val midJamaah = NextPrayerEventResolver.resolve(
+            nowMs = dhuhr.adhanEpochMs + 10 * minMs,
+            schedules = schedules,
+            terms = IslamicTerms.International,
+            timeZone = utcZone
+        )
+        assertNotNull(midJamaah)
+        assertEquals(PrayerEventType.JAMAAH, midJamaah!!.eventType)
+        assertEquals("Jama'ah", midJamaah.eventLabel)
+        assertEquals(50, midJamaah.progressPercent)
+        assertTrue(midJamaah.canMarkCurrentPrayer)
+
+        // 4. After Jama'ah, halfway to PET -> PET at 50%
+        val jamaahToPetSpan = dhuhr.petEpochMs - dhuhr.jamaahEpochMs
+        val midPet = NextPrayerEventResolver.resolve(
+            nowMs = dhuhr.jamaahEpochMs + jamaahToPetSpan / 2,
+            schedules = schedules,
+            terms = IslamicTerms.International,
+            timeZone = utcZone
+        )
+        assertNotNull(midPet)
+        assertEquals(PrayerEventType.PET, midPet!!.eventType)
+        assertEquals("Ends", midPet.eventLabel)
+        assertEquals(50, midPet.progressPercent)
+        assertTrue(midPet.canMarkCurrentPrayer)
+
+        // Masjid 15m silent window check immediately after Jama'ah
+        val rightAfterJamaah = NextPrayerEventResolver.resolve(
+            nowMs = dhuhr.jamaahEpochMs + 5 * minMs,
+            schedules = schedules,
+            terms = IslamicTerms.International,
+            timeZone = utcZone
+        )
+        assertTrue(rightAfterJamaah!!.isInsideMasjidSilentWindow)
+    }
+
+    @Test
+    fun `zero-length PST to Adhan gap for Maghrib advances directly to Jamaah`() {
+        val schedules = sampleDaySchedules()
+        val maghrib = schedules[2]
+
+        val snapshot = NextPrayerEventResolver.resolve(
+            nowMs = maghrib.pstEpochMs + 2 * minMs,
+            schedules = schedules,
+            terms = IslamicTerms.International,
+            timeZone = utcZone
+        )
+        assertNotNull(snapshot)
+        assertEquals("MAGHRIB", snapshot!!.prayerId)
+        assertEquals(PrayerEventType.JAMAAH, snapshot.eventType)
+        assertEquals(20, snapshot.progressPercent) // 2m of 10m
+        assertTrue(snapshot.canMarkCurrentPrayer)
+    }
+
+    @Test
+    fun `after marking prayer prayed respects ADVANCE_TO_NEXT_PST default and HIDE_UNTIL_NEXT_PST option`() {
+        val dhuhrPst = baseDayMs + 12 * 60 * minMs
+        val prayedAt = dhuhrPst + 35 * minMs
+        val schedules = sampleDaySchedules(dhuhrPrayed = true, dhuhrPrayedAtMs = prayedAt)
+        val nowMs = prayedAt + 10 * minMs
+
+        // Mode 1 (Default): Advance immediately to Asr PST and keep showing notification
+        val advanceSnapshot = NextPrayerEventResolver.resolve(
+            nowMs = nowMs,
+            schedules = schedules,
+            terms = IslamicTerms.International,
+            afterPrayedMode = AfterPrayedNotificationMode.ADVANCE_TO_NEXT_PST,
+            timeZone = utcZone
+        )
+        assertNotNull(advanceSnapshot)
+        assertEquals("ASR", advanceSnapshot!!.prayerId)
+        assertEquals(PrayerEventType.PST, advanceSnapshot.eventType)
+        assertFalse(advanceSnapshot.canMarkCurrentPrayer)
+        assertTrue(advanceSnapshot.shouldShowNotification)
+        assertNull(advanceSnapshot.hiddenReason)
+
+        // Mode 2: Hide notification until Asr PST begins
+        val hideSnapshot = NextPrayerEventResolver.resolve(
+            nowMs = nowMs,
+            schedules = schedules,
+            terms = IslamicTerms.International,
+            afterPrayedMode = AfterPrayedNotificationMode.HIDE_UNTIL_NEXT_PST,
+            timeZone = utcZone
+        )
+        assertNotNull(hideSnapshot)
+        assertEquals("ASR", hideSnapshot!!.prayerId)
+        assertEquals(PrayerEventType.PST, hideSnapshot.eventType)
+        assertFalse(hideSnapshot.canMarkCurrentPrayer)
+        assertFalse(hideSnapshot.shouldShowNotification)
+        assertNotNull(hideSnapshot.hiddenReason)
+        assertTrue(hideSnapshot.hiddenReason!!.contains("Asr starts"))
+    }
+
+    @Test
+    fun `South Asian and International terminology adapt event labels including Friday congregation`() {
+        val schedules = sampleDaySchedules(isFriday = true)
+        val dhuhr = schedules[0]
+
+        val southAsianAdhan = NextPrayerEventResolver.resolve(
+            nowMs = dhuhr.pstEpochMs + 2 * minMs,
+            schedules = schedules,
+            terms = IslamicTerms.SouthAsian,
+            timeZone = utcZone
+        )
+        assertEquals("Jummah", southAsianAdhan!!.prayerNameLocalized)
+        assertEquals("Azan", southAsianAdhan.eventLabel)
+
+        val southAsianJamaat = NextPrayerEventResolver.resolve(
+            nowMs = dhuhr.adhanEpochMs + 2 * minMs,
+            schedules = schedules,
+            terms = IslamicTerms.SouthAsian,
+            timeZone = utcZone
+        )
+        assertEquals("Jummah", southAsianJamaat!!.eventLabel)
+
+        val weekdaySchedules = sampleDaySchedules(isFriday = false)
+        val southAsianZuhr = NextPrayerEventResolver.resolve(
+            nowMs = weekdaySchedules[0].adhanEpochMs + 2 * minMs,
+            schedules = weekdaySchedules,
+            terms = IslamicTerms.SouthAsian,
+            timeZone = utcZone
+        )
+        assertEquals("Zuhr", southAsianZuhr!!.prayerNameLocalized)
+        assertEquals("Jamaat", southAsianZuhr.eventLabel)
+    }
+
+    @Test
+    fun `dismiss hides only current eventKey and snooze suppresses until wake timestamp`() {
+        val schedules = sampleDaySchedules()
+        val dhuhr = schedules[0]
+        val adhanNow = dhuhr.pstEpochMs + 3 * minMs
+        val adhanSnapshot = NextPrayerEventResolver.resolve(
+            nowMs = adhanNow,
+            schedules = schedules,
+            terms = IslamicTerms.International,
+            timeZone = utcZone
+        )!!
+
+        // Dismissing ADHAN hides ADHAN...
+        val dismissedAdhan = NextPrayerEventResolver.resolve(
+            nowMs = adhanNow,
+            schedules = schedules,
+            terms = IslamicTerms.International,
+            dismissedEventKey = adhanSnapshot.eventKey,
+            timeZone = utcZone
+        )!!
+        assertFalse(dismissedAdhan.shouldShowNotification)
+        assertEquals("Dismissed until next event", dismissedAdhan.hiddenReason)
+
+        // ...but automatically resumes once JAMAAH begins
+        val nextJamaah = NextPrayerEventResolver.resolve(
+            nowMs = dhuhr.adhanEpochMs + 2 * minMs,
+            schedules = schedules,
+            terms = IslamicTerms.International,
+            dismissedEventKey = adhanSnapshot.eventKey,
+            timeZone = utcZone
+        )!!
+        assertEquals(PrayerEventType.JAMAAH, nextJamaah.eventType)
+        assertTrue(nextJamaah.shouldShowNotification)
+
+        // Active 5m snooze suppresses until snoozeUntilEpochMs passes
+        val snoozed = NextPrayerEventResolver.resolve(
+            nowMs = adhanNow,
+            schedules = schedules,
+            terms = IslamicTerms.International,
+            snoozeUntilEpochMs = adhanNow + 5 * minMs,
+            timeZone = utcZone
+        )!!
+        assertFalse(snoozed.shouldShowNotification)
+        assertEquals("Snoozed for 5m", snoozed.hiddenReason)
+
+        val afterSnooze = NextPrayerEventResolver.resolve(
+            nowMs = adhanNow + 5 * minMs + 2_000L,
+            schedules = schedules,
+            terms = IslamicTerms.International,
+            snoozeUntilEpochMs = adhanNow + 5 * minMs,
+            timeZone = utcZone
+        )!!
+        assertTrue(afterSnooze.shouldShowNotification)
+    }
+
+    @Test
+    fun `notification helper defaults to Notification Sound sanitizes legacy ALARM and builds loading-bar actions`() {
+        // Default must always be Notification Sound (never Alarm)
+        assertEquals(
+            PrayerNotificationHelper.EVENT_SOUND_NOTIFICATION,
+            PrayerNotificationHelper.getEventSoundMode(context)
+        )
+        assertEquals(
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
+            PrayerNotificationHelper.resolveEventSoundUri(context)
+        )
+
+        // Legacy "ALARM" value in SharedPreferences must sanitize to Notification Sound
+        context.getSharedPreferences(PrayerNotificationHelper.PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(PrayerNotificationHelper.KEY_EVENT_SOUND_MODE, "ALARM")
+            .commit()
+        assertEquals(
+            PrayerNotificationHelper.EVENT_SOUND_NOTIFICATION,
+            PrayerNotificationHelper.getEventSoundMode(context)
+        )
+
+        // Active unprayed window notification -> 3 actions (Mark as Prayed, Snooze 5m, Dismiss)
+        val activeSnapshot = NextPrayerEventSnapshot(
+            prayerId = "ASR",
+            prayerNameLocalized = "Asr",
+            dateIso = "2026-12-11",
+            isJumuah = false,
+            eventType = PrayerEventType.JAMAAH,
+            eventLabel = "Jama'ah",
+            segmentStartEpochMs = baseDayMs,
+            targetEpochMs = baseDayMs + 20 * minMs,
+            targetTimeFormatted = "04:00 PM",
+            progressPercent = 65,
+            progressFraction = 0.65f,
+            remainingSeconds = 420,
+            activeUnprayedPrayerId = "ASR",
+            activeUnprayedPrayerName = "Asr",
+            activeUnprayedDateIso = "2026-12-11",
+            isInsideMasjidSilentWindow = false,
+            shouldShowNotification = true
+        )
+        val activeNotif = PrayerNotificationHelper.buildNextEventNotification(context, activeSnapshot)
+        assertEquals(Notification.CATEGORY_REMINDER, activeNotif.category)
+        assertEquals(65, activeNotif.extras.getInt(Notification.EXTRA_PROGRESS))
+        assertEquals(100, activeNotif.extras.getInt(Notification.EXTRA_PROGRESS_MAX))
+        assertEquals(3, activeNotif.actions?.size)
+        assertEquals("Mark as Prayed", activeNotif.actions[0].title.toString())
+        assertEquals("Snooze 5m", activeNotif.actions[1].title.toString())
+        assertEquals("Dismiss", activeNotif.actions[2].title.toString())
+
+        // Waiting for next PST (no active unprayed prayer) -> 2 actions (Snooze 5m, Dismiss)
+        val upcomingSnapshot = activeSnapshot.copy(
+            eventType = PrayerEventType.PST,
+            eventLabel = "Starts",
+            activeUnprayedPrayerId = null,
+            activeUnprayedPrayerName = null,
+            activeUnprayedDateIso = null
+        )
+        val upcomingNotif = PrayerNotificationHelper.buildNextEventNotification(context, upcomingSnapshot)
+        assertEquals(2, upcomingNotif.actions?.size)
+        assertEquals("Snooze 5m", upcomingNotif.actions[0].title.toString())
+        assertEquals("Dismiss", upcomingNotif.actions[1].title.toString())
+    }
+
+    @Test
+    fun `settings screen shows simplified Notifications card without nag loops or alarm sound options`() {
+        var selectedAfterPrayed: AfterPrayedNotificationMode? = null
+        val uiState = PrayerDashboardUiState(
+            afterPrayedNotificationMode = AfterPrayedNotificationMode.ADVANCE_TO_NEXT_PST
+        )
+
+        composeTestRule.setContent {
+            MyApplicationTheme(darkTheme = false) {
+                ArchitectureBlueprintScreenContent(
+                    uiState = uiState,
+                    onRequestGpsLocation = {},
+                    onUpdateAfterPrayedNotificationMode = { selectedAfterPrayed = it },
+                    modifier = Modifier.verticalScroll(rememberScrollState())
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("settings_notifications_card")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag("after_prayed_chip_advance")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag("after_prayed_chip_hide")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(AfterPrayedNotificationMode.HIDE_UNTIL_NEXT_PST, selectedAfterPrayed)
+
+        composeTestRule.onNodeWithTag("event_sound_chip_notification")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag("event_sound_chip_silent")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag("event_sound_chip_custom")
+            .performScrollTo()
+            .assertIsDisplayed()
+
+        // Legacy nagging loop & Alarm sound chips must not exist
+        composeTestRule.onNodeWithTag("nag_interval_chip_10m").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("urgent_sound_chip_alarm").assertDoesNotExist()
+    }
+
+    @Test
+    fun `screen 1 displays single next event headline loading bar and snooze dismiss actions`() {
+        var snoozed = false
+        var dismissed = false
+        val snapshot = NextPrayerEventSnapshot(
+            prayerId = "ASR",
+            prayerNameLocalized = "Asr",
+            dateIso = "2026-12-11",
+            isJumuah = false,
+            eventType = PrayerEventType.ADHAN,
+            eventLabel = "Adhan",
+            segmentStartEpochMs = baseDayMs,
+            targetEpochMs = baseDayMs + 10 * minMs,
+            targetTimeFormatted = "03:40 PM",
+            progressPercent = 40,
+            progressFraction = 0.4f,
+            remainingSeconds = 360,
+            activeUnprayedPrayerId = "ASR",
+            activeUnprayedPrayerName = "Asr",
+            activeUnprayedDateIso = "2026-12-11",
+            isInsideMasjidSilentWindow = false,
+            shouldShowNotification = true
+        )
+        val uiState = PrayerDashboardUiState(
+            nextPrayerEvent = snapshot,
+            isFeaturedPrayerActiveWindow = true
+        )
+
+        composeTestRule.setContent {
+            MyApplicationTheme(darkTheme = false) {
+                NotificationLockScreenContent(
+                    uiState = uiState,
+                    onMarkAsPrayed = {},
+                    onSnoozeFiveMinutes = { snoozed = true },
+                    onDismissNotification = { dismissed = true },
+                    onNotificationTriggered = {},
+                    modifier = Modifier.verticalScroll(rememberScrollState())
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("next_event_headline")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertTextContains("Asr Adhan")
+        composeTestRule.onNodeWithTag("notification_progress_bar")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag("notification_snooze_5m_button")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.onNodeWithTag("notification_dismiss_button")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        assertTrue(snoozed)
+        assertTrue(dismissed)
+    }
+}

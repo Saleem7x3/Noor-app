@@ -9,8 +9,6 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
@@ -186,27 +184,17 @@
             </intent-filter>
         </activity-alias>
 
-        <service
-            android:name=".notification.PrayerNaggingForegroundService"
-            android:enabled="true"
-            android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Persistent Islamic prayer reminder and Jama'ah nagging countdown loop" />
-        </service>
-
         <receiver
             android:name=".notification.PrayerAlarmReceiver"
             android:enabled="true"
             android:exported="true">
             <intent-filter>
-                <action android:name="com.example.action.PRAYER_ALARM_TRIGGER" />
-                <action android:name="com.example.action.MARK_PRAYED" />
-                <action android:name="com.example.action.SNOOZE_5M" />
-                <action android:name="com.example.action.DISMISS_NAG" />
-                <action android:name="com.example.action.SYNC_LAUNCHER_ICON" />
-                <action android:name="com.example.action.CHECK_APP_UPDATE" />
+                <action android:name="com.creationers.noorprayer.action.PRAYER_ALARM_TRIGGER" />
+                <action android:name="com.creationers.noorprayer.action.MARK_PRAYED" />
+                <action android:name="com.creationers.noorprayer.action.SNOOZE_5M" />
+                <action android:name="com.creationers.noorprayer.action.DISMISS_NAG" />
+                <action android:name="com.creationers.noorprayer.action.SYNC_LAUNCHER_ICON" />
+                <action android:name="com.creationers.noorprayer.action.CHECK_APP_UPDATE" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
